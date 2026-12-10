@@ -35,7 +35,7 @@ The operation server (control node) runs all Ansible playbooks that prepare and 
 - `ansible-vault` password file at `/workspace/.vault_pass` (`chmod 600`), never committed
 - Firewall: allow SSH in from admin CIDR, allow outbound to target CIDRs
 
-## Directory layout (created by `op-server-prep.yml`)
+## Directory layout (created by `ops/bootstrap-op-server.sh`)
 
 ```text
 /workspace/
@@ -55,8 +55,8 @@ The operation server (control node) runs all Ansible playbooks that prepare and 
 git clone git@github.com:DavoudTeimouri/CNP.git /workspace/ansible
 cd /workspace/ansible
 
-# 4. Run operation server preparation
-ansible-playbook -i inventory.yml ops/ansible/op-server-prep.yml --vault-password-file /workspace/.vault_pass
+# 4. Run operation server preparation (as root / with sudo)
+sudo bash ops/bootstrap-op-server.sh
 
 # 5. Switch to ops user
 sudo -iu ops
@@ -68,23 +68,24 @@ ansible-playbook -i ../inventory.yml ops/ansible/os-prep.yml --vault-password-fi
 # 7. Proceed to Cloud-Native Stack deployment docs
 ```
 
-## What `op-server-prep.yml` does
+## What `ops/bootstrap-op-server.sh` does
 
-1. Installs Python 3 + pip
-2. Installs Ansible via pip (latest stable)
-3. Installs Ansible Galaxy collections (`community.general`)
-4. Creates `ops` user with passwordless sudo (`wheel` on RHEL, `sudo` on Debian)
-5. Hardens sudoers (`/etc/sudoers.d/ops`, validated with `visudo`)
-6. Creates `/workspace` directory structure owned by `ops`
-7. Installs CLI tools (`git`, `vim`, `tmux`, `htop`, `curl`, `wget`, `jq`, `yq`, `bash-completion`)
+1. Detects OS (Ubuntu/Debian or RHEL/Rocky/Alma/CentOS/Fedora)
+2. Installs base packages (`python3`, `pip`, `git`, `vim`, `tmux`, `htop`, `curl`, `wget`, `jq`, `yq`, `bash-completion`, `sudo`)
+3. Installs Ansible via pip (`ansible-core>=2.17`, `ansible>=10`)
+4. Installs Ansible Galaxy collection `community.general`
+5. Creates `ops` user with passwordless sudo (`wheel` on RHEL, `sudo` on Debian)
+6. Hardens sudoers (`/etc/sudoers.d/ops`, validated with `visudo`)
+7. Creates `/workspace` directory structure owned by `ops`
 8. Configures git for `ops` user
-9. Deploys ops SSH public key from vault (`ops_ssh_public_key`)
-10. Sets `/workspace/.vault_pass` to mode `0600`
+9. Generates ed25519 SSH key for `ops` user (if missing)
+10. Creates `/workspace/.vault_pass` (`chmod 600`, owned by ops)
+11. Hardens SSH (`PermitRootLogin no`, `PasswordAuthentication no`, reloads sshd)
+12. Clones this repo into `/workspace/ansible`
 
 ## Variables
 
 All settings live in `ops/ansible/vars/main.yml`. Add to vault:
 
-- `ops_ssh_public_key` — ed25519 public key distributed to targets
 - `os_prep_ssh_user` — ssh user for target nodes
 - `os_prep_ssh_key_path` — private key path on operation server

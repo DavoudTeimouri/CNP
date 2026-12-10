@@ -9,7 +9,8 @@ Step-by-step guide for Cloud-Native Stack deployment, management, maintenance an
 - `docs/maintenance/` — Upgrades, patches, backups
 - `docs/troubleshooting/` — Common issues and fixes
 - `docs/deployment/operation-server.md` — Operation server requirements and setup
-- `ops/ansible/` — Ansible playbooks (op-server-prep.yml, os-prep.yml)
+- `ops/ansible/` — Ansible playbooks (os-prep.yml)
+- `ops/bootstrap-op-server.sh` — Operation server bootstrap shell script (runs before Ansible exists)
 
 ## 1. Operating System Preparation
 
