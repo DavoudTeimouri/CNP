@@ -85,20 +85,10 @@
         msg: "Data directories: {{ 'changed' if data_dirs.changed else 'ok' }}{{ ' - failed' if data_dirs.failed else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
-    - name: Deploy Nexus via Docker Compose
+    - name: Deploy Nexus compose file (advanced)
       ansible.builtin.copy:
-        dest: "{{ registry_data_root }}/nexus/docker-compose.yml"
-        content: |
-          version: "3.8"
-          services:
-            nexus:
-              image: sonatype/nexus3:{{ nexus_version }}
-              container_name: nexus
-              ports:
-                - "{{ registry_nexus_port }}:8081"
-              volumes:
-                - ./nexus-data:/nexus-data
-              restart: unless-stopped
+        src: "{{ nexus_compose_src }}"
+        dest: "{{ nexus_compose_dest }}"
         owner: root
         group: root
         mode: "0644"
@@ -124,20 +114,10 @@
         msg: "Nexus start: {{ 'changed' if nexus_start.changed else 'ok' }}{{ ' - failed' if nexus_start.failed else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
-    - name: Deploy Harbor via Docker Compose
+    - name: Deploy Harbor compose file (advanced)
       ansible.builtin.copy:
-        dest: "{{ registry_data_root }}/harbor/docker-compose.yml"
-        content: |
-          version: "3.8"
-          services:
-            harbor-core:
-              image: goharbor/harbor-core:{{ harbor_version }}
-              container_name: harbor-core
-              ports:
-                - "{{ registry_harbor_port }}:443"
-              volumes:
-                - ./harbor-data:/data
-              restart: unless-stopped
+        src: "{{ harbor_compose_src }}"
+        dest: "{{ harbor_compose_dest }}"
         owner: root
         group: root
         mode: "0644"

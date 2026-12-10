@@ -1,0 +1,74 @@
+---
+- name: Cluster Bootstrap
+  hosts: control_plane
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - ../../vars/main.yml
+    - ../../lib/ansible/logging.yml
+
+  vars:
+    os_prep_log_level: "info"
+    os_prep_fail_fast: false
+
+    kubernetes_version: "1.28.0"
+    pod_cidr: "10.244.0.0/16"
+    service_cidr: "10.96.0.0/12"
+
+  pre_tasks:
+    - name: LOG - Cluster bootstrap start
+      ansible.builtin.debug:
+        msg: "=== Cluster bootstrap started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
+
+  tasks:
+    - name: Install Kubernetes packages
+      ansible.builtin.package:
+        name:
+          - kubelet={{ kubernetes_version }}
+          - kubeadm={{ kubernetes_version }}
+          - kubectl={{ kubernetes_version }}
+        state: present
+      register: k8s_install
+      failed_when: false
+      changed_when: k8s_install.changed
+
+    - name: LOG - K8s install result
+      ansible.builtin.debug:
+        msg: "K8s install: {{ 'changed' if k8s_install.changed else 'ok' }}{{ ' - failed' if k8s_install.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Fail fast if K8s install failed
+      ansible.builtin.fail:
+        msg: "Kubernetes package installation failed on {{ inventory_hostname }}"
+      when:
+        - k8s_install.failed
+        - os_prep_fail_fast | bool
+
+    - name: Initialize Kubernetes cluster (first control plane)
+      ansible.builtin.command: "kubeadm init --pod-network-cidr={{ pod_cidr }} --service-cidr={{ service_cidr }} --kubernetes-version={{ kubernetes_version }}"
+      register: kubeadm_init
+      failed_when: false
+      changed_when: kubeadm_init.rc == 0
+      when: inventory_hostname == groups['control_plane'][0]
+
+    - name: LOG - kubeadm init result
+      ansible.builtin.debug:
+        msg: "kubeadm init: {{ 'ok' if not kubeadm_init.failed else 'failed' }}"
+      when: inventory_hostname == groups['control_plane'][0] and os_prep_log_level in ['info', 'debug']
+
+    - name: Fail fast if kubeadm init failed
+      ansible.builtin.fail:
+        msg: "kubeadm init failed on {{ inventory_hostname }}"
+      when:
+        - inventory_hostname == groups['control_plane'][0]
+        - kubeadm_init.failed
+        - os_prep_fail_fast | bool
+
+  post_tasks:
+    - name: LOG - Cluster bootstrap complete
+      ansible.builtin.debug:
+        msg: "=== Cluster bootstrap completed on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost

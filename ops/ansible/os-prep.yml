@@ -29,12 +29,29 @@
         name: "{{ os_prep_base_packages }}"
         state: present
       when: os_prep_base_packages | length > 0
+      register: base_packages_result
+      failed_when: false
+      changed_when: base_packages_result.changed
+
+    - name: LOG - Base packages result
+      ansible.builtin.debug:
+        msg: "Base packages: {{ 'changed' if base_packages_result.changed else 'ok' }}{{ ' - failed' if base_packages_result.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Fail fast if base packages failed
+      ansible.builtin.fail:
+        msg: "Base package installation failed on {{ inventory_hostname }}"
+      when:
+        - base_packages_result.failed
+        - os_prep_fail_fast | bool
 
     - name: Time reference - install chrony
       ansible.builtin.package:
         name: "{{ os_prep_time_svc }}"
         state: present
       when: os_prep_time_manage | bool
+      register: chrony_install
+      failed_when: false
 
     - name: Time reference - configure chrony servers
       ansible.builtin.template:
@@ -45,6 +62,8 @@
         mode: "0644"
         backup: yes
       when: os_prep_time_manage | bool
+      register: chrony_config
+      failed_when: false
       notify: Restart time service
 
     - name: Time reference - enable and start chrony
@@ -53,6 +72,20 @@
         enabled: yes
         state: started
       when: os_prep_time_manage | bool
+      register: chrony_service
+      failed_when: false
+
+    - name: LOG - Chrony result
+      ansible.builtin.debug:
+        msg: "Chrony: install={{ 'ok' if not chrony_install.failed else 'failed' }}, config={{ 'ok' if not chrony_config.failed else 'failed' }}, service={{ 'ok' if not chrony_service.failed else 'failed' }}"
+      when: os_prep_time_manage | bool and os_prep_log_level in ['info', 'debug']
+
+    - name: Fail fast if chrony failed
+      ansible.builtin.fail:
+        msg: "Chrony setup failed on {{ inventory_hostname }}"
+      when:
+        - chrony_install.failed or chrony_config.failed or chrony_service.failed
+        - os_prep_fail_fast | bool
 
     - name: Disable unnecessary services
       ansible.builtin.systemd:
@@ -61,59 +94,103 @@
         state: stopped
         masked: yes
       loop: "{{ os_prep_services_disable }}"
-      when: item | length > 0
+      when:
+        - item | length > 0
+        - os_prep_services_disable | length > 0
+      register: disable_services_result
+      failed_when: false
+      changed_when: disable_services_result.changed
+
+    - name: LOG - Service disable results
+      ansible.builtin.debug:
+        msg: "Service {{ item.item }}: {{ 'masked' if item.changed else 'already disabled' }}"
+      loop: "{{ disable_services_result.results | default([]) }}"
+      when: os_prep_log_level == 'debug'
+
+    - name: Warn for service disable failures
+      ansible.builtin.debug:
+        msg: "WARNING: Failed to disable service {{ item.item }}: {{ item.msg | default('unknown error') }}"
+      loop: "{{ disable_services_result.results | default([]) }}"
+      when:
+        - item.failed
+        - os_prep_log_level in ['warn', 'info', 'debug']
+
+    - name: Fail fast if service disable failed
+      ansible.builtin.fail:
+        msg: "Service disable failed on {{ inventory_hostname }}"
+      when:
+        - disable_services_result.results | selectattr('failed') | list | length > 0
+        - os_prep_fail_fast | bool
 
     - name: Disable SELinux (RHEL-based only)
       ansible.posix.selinux:
         state: disabled
       when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool
+      register: selinux_result
+      failed_when: false
 
-    - name: Disable swap
+    - name: LOG - SELinux result
+      ansible.builtin.debug:
+        msg: "SELinux: {{ 'disabled' if selinux_result.changed else 'already disabled' }}"
+      when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool and os_prep_log_level in ['info', 'debug']
+
+    - name: Disable swap - swapoff all
+      ansible.builtin.command: swapoff -a
+      when: os_prep_swap_off | bool
+      register: swapoff_result
+      failed_when: false
+      changed_when: swapoff_result.rc == 0 and swapoff_result.stdout != ''
+
+    - name: Disable swap - unmount swap mountpoints
       ansible.posix.mount:
         path: "{{ item }}"
         state: unmounted
       loop: "{{ os_prep_swap_mounts }}"
       when: os_prep_swap_off | bool
+      register: swap_unmount_result
+      failed_when: false
 
-    - name: Disable swap in fstab
+    - name: Disable swap - comment out swap in fstab
       ansible.builtin.lineinfile:
         path: /etc/fstab
         regexp: '^[^#].*swap'
         line: '# disabled by os-prep: swap line commented out'
         state: absent
       when: os_prep_swap_off | bool
+      register: fstab_result
+      failed_when: false
+      changed_when: fstab_result.changed
 
-    - name: Disable swap active
-      ansible.builtin.command: swapoff -a
-      when: os_prep_swap_off | bool
-      changed_when: false
-
-    - name: Stop and mask systemd-swap service (modern distros)
+    - name: Disable swap - stop and mask systemd-swap service (modern distros)
       ansible.builtin.systemd:
         name: systemd-swap
         state: stopped
         enabled: no
         masked: yes
       when: os_prep_swap_off | bool
+      register: systemd_swap_result
       ignore_errors: yes
+      failed_when: false
 
-    - name: Mask swap.target to prevent any swap units from starting
+    - name: Disable swap - mask swap.target to prevent any swap units
       ansible.builtin.systemd:
         name: swap.target
         state: stopped
         enabled: no
         masked: yes
       when: os_prep_swap_off | bool
+      register: swap_target_result
       ignore_errors: yes
+      failed_when: false
 
-    - name: Find all active .swap units
+    - name: Disable swap - find all active .swap units
       ansible.builtin.shell: systemctl list-units --type=swap --state=active --no-legend | awk '{print $1}'
-      register: active_swap_units
       when: os_prep_swap_off | bool
+      register: active_swap_units
       changed_when: false
       failed_when: false
 
-    - name: Stop and mask each active .swap unit
+    - name: Disable swap - stop and mask each active .swap unit
       ansible.builtin.systemd:
         name: "{{ item }}"
         state: stopped
@@ -123,16 +200,33 @@
       when:
         - os_prep_swap_off | bool
         - active_swap_units.stdout_lines | length > 0
+      register: swap_units_result
       ignore_errors: yes
+      failed_when: false
 
-    - name: Disable zram-generator if present
+    - name: Disable swap - disable zram-generator if present
       ansible.builtin.systemd:
         name: systemd-zram-setup@zram0
         state: stopped
         enabled: no
         masked: yes
       when: os_prep_swap_off | bool
+      register: zram_result
       ignore_errors: yes
+      failed_when: false
+
+    - name: LOG - Swap handling summary
+      ansible.builtin.debug:
+        msg: "Swap handling: swapoff={{ 'ok' if not swapoff_result.failed else 'failed' }}, fstab={{ 'ok' if not fstab_result.failed else 'failed' }}, systemd-swap={{ 'masked' if systemd_swap_result.changed else 'skipped' }}, swap.target={{ 'masked' if swap_target_result.changed else 'skipped' }}, active_units={{ active_swap_units.stdout_lines | length }}, zram={{ 'masked' if zram_result.changed else 'skipped' }}"
+      when: os_prep_swap_off | bool and os_prep_log_level in ['info', 'debug']
+
+    - name: Warn for swap handling failures
+      ansible.builtin.debug:
+        msg: "WARNING: Swap handling had failures - check task output"
+      when:
+        - os_prep_swap_off | bool
+        - swapoff_result.failed or fstab_result.failed
+        - os_prep_log_level in ['warn', 'info', 'debug']
 
     - name: Set kernel parameters
       ansible.posix.sysctl:
@@ -143,6 +237,13 @@
         ignoreerrors: yes
       loop: "{{ os_prep_sysctl | dict2items }}"
       when: os_prep_sysctl | length > 0
+      register: sysctl_result
+      failed_when: false
+
+    - name: LOG - Sysctl results
+      ansible.builtin.debug:
+        msg: "Sysctl: {{ sysctl_result.results | selectattr('changed') | list | length }} changed, {{ sysctl_result.results | selectattr('failed') | list | length }} failed"
+      when: os_prep_sysctl | length > 0 and os_prep_log_level in ['info', 'debug']
 
     - name: Configure SSH - disable root login
       ansible.builtin.lineinfile:
@@ -151,6 +252,8 @@
         line: 'PermitRootLogin {{ os_prep_ssh_root_login }}'
         backup: yes
       when: os_prep_ssh_harden | bool
+      register: ssh_root_login_result
+      failed_when: false
       notify: Restart SSH
 
     - name: Configure SSH - disable password authentication
@@ -160,7 +263,14 @@
         line: 'PasswordAuthentication {{ os_prep_ssh_password_auth }}'
         backup: yes
       when: os_prep_ssh_harden | bool
+      register: ssh_password_auth_result
+      failed_when: false
       notify: Restart SSH
+
+    - name: LOG - SSH hardening results
+      ansible.builtin.debug:
+        msg: "SSH hardening: root_login={{ 'ok' if not ssh_root_login_result.failed else 'failed' }}, password_auth={{ 'ok' if not ssh_password_auth_result.failed else 'failed' }}"
+      when: os_prep_ssh_harden | bool and os_prep_log_level in ['info', 'debug']
 
   handlers:
     - name: Restart time service

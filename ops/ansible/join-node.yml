@@ -1,0 +1,55 @@
+---
+- name: Join Worker Node to Cluster
+  hosts: workers
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - ../../vars/main.yml
+    - ../../lib/ansible/logging.yml
+
+  vars:
+    os_prep_log_level: "info"
+    os_prep_fail_fast: false
+
+    kubeadm_token: "{{ lookup('env', 'KUBEADM_TOKEN') | default('') }}"
+    kubeadm_ca_cert_hash: "{{ lookup('env', 'KUBEADM_CA_CERT_HASH') | default('') }}"
+    control_plane_endpoint: "{{ groups['control_plane'][0] }}:6443"
+
+  pre_tasks:
+    - name: LOG - Join node start
+      ansible.builtin.debug:
+        msg: "=== Node join started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
+
+  tasks:
+    - name: Fail fast if join token not provided
+      ansible.builtin.fail:
+        msg: "KUBEADM_TOKEN environment variable must be set to join a worker node"
+      when:
+        - kubeadm_token | length == 0
+        - os_prep_fail_fast | bool
+
+    - name: Join worker node to cluster
+      ansible.builtin.command: "kubeadm join {{ control_plane_endpoint }} --token {{ kubeadm_token }} --discovery-token-ca-cert-hash {{ kubeadm_ca_cert_hash }}"
+      register: kubeadm_join
+      failed_when: false
+      changed_when: kubeadm_join.rc == 0
+
+    - name: LOG - kubeadm join result
+      ansible.builtin.debug:
+        msg: "kubeadm join: {{ 'ok' if not kubeadm_join.failed else 'failed' }}"
+
+    - name: Fail fast if kubeadm join failed
+      ansible.builtin.fail:
+        msg: "kubeadm join failed on {{ inventory_hostname }}"
+      when:
+        - kubeadm_join.failed
+        - os_prep_fail_fast | bool
+
+  post_tasks:
+    - name: LOG - Node join complete
+      ansible.builtin.debug:
+        msg: "=== Node join completed on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost

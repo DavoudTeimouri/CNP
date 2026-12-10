@@ -27,12 +27,31 @@
   tags: [always, task-wrapper]
 
 - name: "EXEC: {{ task_name | default('unnamed task') }}"
-  ansible.builtin.set_fact: {}
-  when: false
+  ansible.builtin.command: "{{ task_command | default('true') }}"
+  register: "{{ register_var | default('task_result') }}"
+  failed_when: false
+  changed_when: "{{ register_var | default('task_result') }}.changed"
   tags: [always, task-wrapper]
 
 - name: "RESULT: {{ task_name | default('unnamed task') }}"
   ansible.builtin.debug:
     msg: "{{ task_name | default('unnamed task') }}: {{ task_result.changed | default('unknown') | ternary('changed', 'ok') }}{{ ' - FAILED' if task_result.failed | default(false) else '' }}"
   when: ansible_log_level in ['info', 'debug']
+  tags: [always, task-wrapper]
+
+- name: "FAIL: {{ task_name | default('unnamed task') }}"
+  ansible.builtin.fail:
+    msg: "Task '{{ task_name | default('unnamed task') }}' failed on {{ inventory_hostname }}"
+  when:
+    - task_result.failed | default(false)
+    - ansible_fail_fast | default(false) | bool
+  tags: [always, task-wrapper]
+
+- name: "WARN: {{ task_name | default('unnamed task') }} failed"
+  ansible.builtin.debug:
+    msg: "WARNING: Task '{{ task_name | default('unnamed task') }}' failed but fail_fast is disabled"
+  when:
+    - task_result.failed | default(false)
+    - not (ansible_fail_fast | default(false) | bool)
+    - ansible_log_level in ['warn', 'info', 'debug']
   tags: [always, task-wrapper]
