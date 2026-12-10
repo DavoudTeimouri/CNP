@@ -147,11 +147,11 @@ if [[ -f /etc/os-release ]]; then
   . /etc/os-release
   OS_ID="$ID"
 else
-  echo "Cannot detect OS. /etc/os-release missing." >&2
+  log_error "Cannot detect OS. /etc/os-release missing."
   exit 1
 fi
 
-echo "Detected: $PRETTY_NAME"
+log_info "Detected: ${OS_PRETTY}"
 
 # 2. Install base packages
 case "$OS_ID" in
@@ -173,7 +173,7 @@ case "$OS_ID" in
     fi
     ;;
   *)
-    echo "Unsupported OS: $OS_ID" >&2
+    log_error "Unsupported OS: ${OS_ID}"
     exit 1
     ;;
 esac
@@ -191,11 +191,12 @@ if ! id ops &>/dev/null; then
     ubuntu|debian) useradd -m -s /bin/bash -G sudo ops ;;
     rhel|rocky|almalinux|centos|fedora) useradd -m -s /bin/bash -G wheel ops ;;
   esac
-  echo "ops user created."
+  log_success "ops user created"
 else
-  echo "ops user exists."
+  log_info "ops user already exists"
 fi
-echo 'ops ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ops
+
+log_info "Configuring passwordless sudo for ops"
 chmod 440 /etc/sudoers.d/ops
 visudo -cf /etc/sudoers.d/ops
 
@@ -215,18 +216,21 @@ sudo -u ops mkdir -p "$OPS_SSH_DIR"
 chmod 700 "$OPS_SSH_DIR"
 if [[ ! -f "$OPS_SSH_DIR/id_ed25519" ]]; then
   sudo -u ops ssh-keygen -t ed25519 -f "$OPS_SSH_DIR/id_ed25519" -N "" -C "ops@$(hostname -f)"
-  echo "Generated ed25519 key for ops user."
+  log_success "Generated ed25519 key for ops user"
 else
-  echo "SSH key already exists for ops user."
+  log_info "SSH key already exists for ops user"
 fi
 
-# 9. Create vault password file (user must replace)
+log_info "Ops public key (distribute to target nodes):"
+log_raw "$(sudo -u ops cat "${OPS_SSH_DIR}/id_ed25519.pub")"
+
+log_step "Creating vault password file"
 VAULT_PASS_FILE=/workspace/.vault_pass
-if [[ ! -f "$VAULT_PASS_FILE" ]]; then
-  openssl rand -base64 32 > "$VAULT_PASS_FILE"
-  echo "Generated random vault password at $VAULT_PASS_FILE — REPLACE with your actual vault password."
+if [[ ! -f "${VAULT_PASS_FILE}" ]]; then
+  run_cmd "Generating random vault password" bash -c "openssl rand -base64 32 > '${VAULT_PASS_FILE}'"
+  log_warn "Generated random vault password at ${VAULT_PASS_FILE} — REPLACE with your actual vault password"
 else
-  echo "Vault password file exists."
+  log_info "Vault password file already exists"
 fi
 chown ops:ops "$VAULT_PASS_FILE"
 chmod 600 "$VAULT_PASS_FILE"
