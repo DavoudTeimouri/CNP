@@ -1,0 +1,110 @@
+---
+- name: Prepare Operation Server
+  hosts: control_plane
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - ../../vars/main.yml
+
+  pre_tasks:
+    - name: Ensure Python3 and pip
+      ansible.builtin.package:
+        name:
+          - python3
+          - python3-pip
+        state: present
+
+  tasks:
+    - name: Install Ansible via pip (latest stable)
+      ansible.builtin.pip:
+        name: ansible
+        state: present
+        executable: pip3
+
+    - name: Install Ansible Galaxy collections
+      ansible.builtin.command: ansible-galaxy collection install community.general
+      changed_when: false
+
+    - name: Create ops user with sudo (RHEL family)
+      ansible.builtin.user:
+        name: ops
+        groups: wheel
+        append: yes
+        shell: /bin/bash
+        create_home: yes
+      when: ansible_os_family == 'RedHat'
+
+    - name: Create ops user with sudo (Debian family)
+      ansible.builtin.user:
+        name: ops
+        groups: sudo
+        append: yes
+        shell: /bin/bash
+        create_home: yes
+      when: ansible_os_family == 'Debian'
+
+    - name: Configure passwordless sudo for ops
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/ops
+        content: 'ops ALL=(ALL) NOPASSWD:ALL'
+        mode: '0440'
+        owner: root
+        group: root
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Create workspace directory structure
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: ops
+        group: ops
+        mode: '0755'
+      loop:
+        - /workspace
+        - /workspace/ansible
+        - /workspace/playbooks
+        - /workspace/inventory
+        - /workspace/backups
+
+    - name: Install useful CLI tools
+      ansible.builtin.package:
+        name:
+          - git
+          - vim
+          - tmux
+          - htop
+          - curl
+          - wget
+          - jq
+          - yq
+          - bash-completion
+        state: present
+
+    - name: Configure git for ops user
+      ansible.builtin.shell: |
+        sudo -u ops git config --global user.name "Operations"
+        sudo -u ops git config --global user.email "ops@localhost"
+      changed_when: false
+
+    - name: Deploy ops SSH key (from vault)
+      ansible.builtin.authorized_key:
+        user: ops
+        state: present
+        key: "{{ ops_ssh_public_key }}"
+      when:
+        - ops_ssh_public_key is defined
+        - ops_ssh_public_key | length > 0
+
+    - name: Set vault password file permissions
+      ansible.builtin.file:
+        path: /workspace/.vault_pass
+        state: file
+        owner: ops
+        group: ops
+        mode: '0600'
+
+  handlers:
+    - name: Restart SSH
+      ansible.builtin.systemd:
+        name: sshd
+        state: restarted

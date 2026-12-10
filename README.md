@@ -8,7 +8,8 @@ Step-by-step guide for Cloud-Native Stack deployment, management, maintenance an
 - `docs/management/` — Day-2 operations
 - `docs/maintenance/` — Upgrades, patches, backups
 - `docs/troubleshooting/` — Common issues and fixes
-- `ops/ansible/` — Ansible playbooks for node preparation
+- `docs/deployment/operation-server.md` — Operation server requirements and setup
+- `ops/ansible/` — Ansible playbooks (op-server-prep.yml, os-prep.yml)
 
 ## 1. Operating System Preparation
 
