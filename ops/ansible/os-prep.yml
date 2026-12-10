@@ -1,0 +1,116 @@
+---
+- name: Generic Operating System Preparation
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - ../../vars/main.yml
+
+  tasks:
+    - name: Set OS family facts
+      ansible.builtin.set_fact:
+        os_prep_is_rhel: "{{ ansible_os_family == 'RedHat' }}"
+        os_prep_is_debian: "{{ ansible_os_family == 'Debian' }}"
+
+    - name: Install base packages
+      ansible.builtin.package:
+        name: "{{ os_prep_base_packages }}"
+        state: present
+      when: os_prep_base_packages | length > 0
+
+    - name: Time reference - install chrony
+      ansible.builtin.package:
+        name: "{{ os_prep_time_svc }}"
+        state: present
+      when: os_prep_time_manage | bool
+
+    - name: Time reference - configure chrony servers
+      ansible.builtin.template:
+        src: chrony.conf.j2
+        dest: /etc/chrony.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: yes
+      when: os_prep_time_manage | bool
+      notify: Restart time service
+
+    - name: Time reference - enable and start chrony
+      ansible.builtin.systemd:
+        name: "{{ os_prep_time_svc }}"
+        enabled: yes
+        state: started
+      when: os_prep_time_manage | bool
+
+    - name: Disable unnecessary services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: no
+        state: stopped
+        masked: yes
+      loop: "{{ os_prep_services_disable }}"
+      when: item | length > 0
+
+    - name: Disable SELinux (RHEL-based only)
+      ansible.posix.selinux:
+        state: disabled
+      when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool
+
+    - name: Disable swap
+      ansible.posix.mount:
+        path: "{{ item }}"
+        state: unmounted
+      loop: "{{ os_prep_swap_mounts }}"
+      when: os_prep_swap_off | bool
+
+    - name: Disable swap in fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^[^#].*swap'
+        line: '# disabled by os-prep: swap line commented out'
+        state: absent
+      when: os_prep_swap_off | bool
+
+    - name: Disable swap active
+      ansible.builtin.command: swapoff -a
+      when: os_prep_swap_off | bool
+      changed_when: false
+
+    - name: Set kernel parameters
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        state: present
+        sysctl_set: yes
+        ignoreerrors: yes
+      loop: "{{ os_prep_sysctl | dict2items }}"
+      when: os_prep_sysctl | length > 0
+
+    - name: Configure SSH - disable root login
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PermitRootLogin'
+        line: 'PermitRootLogin {{ os_prep_ssh_root_login }}'
+        backup: yes
+      when: os_prep_ssh_harden | bool
+      notify: Restart SSH
+
+    - name: Configure SSH - disable password authentication
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PasswordAuthentication'
+        line: 'PasswordAuthentication {{ os_prep_ssh_password_auth }}'
+        backup: yes
+      when: os_prep_ssh_harden | bool
+      notify: Restart SSH
+
+  handlers:
+    - name: Restart time service
+      ansible.builtin.systemd:
+        name: "{{ os_prep_time_svc }}"
+        state: restarted
+
+    - name: Restart SSH
+      ansible.builtin.systemd:
+        name: sshd
+        state: restarted

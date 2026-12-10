@@ -1,0 +1,55 @@
+---
+# OS Preparation variables - generic for all roles
+
+# Time reference
+os_prep_time_manage: true
+os_prep_time_svc: chrony
+os_prep_time_servers:
+  - 0.pool.ntp.org
+  - 1.pool.ntp.org
+  - 2.pool.ntp.org
+  - 3.pool.ntp.org
+
+# Unnecessary services to disable (distro-agnostic names where possible)
+os_prep_services_disable:
+  - avahi-daemon
+  - cups
+  - bluetooth
+
+# SELinux (RHEL-based only)
+os_prep_selinux_disable: true
+
+# Swap (recommended off for cloud-native / K8s nodes)
+os_prep_swap_off: true
+os_prep_swap_mounts:
+  - /swap
+  - /swapfile
+
+# Base packages
+os_prep_base_packages:
+  - vim
+  - curl
+  - wget
+  - git
+  - tmux
+  - htop
+  - net-tools
+  - iproute
+  - bash-completion
+
+# Kernel parameters
+os_prep_sysctl:
+  net.ipv4.ip_forward: 1
+  net.bridge.bridge-nf-call-iptables: 1
+  net.bridge.bridge-nf-call-ip6tables: 1
+  vm.swappiness: 10
+
+# SSH hardening
+os_prep_ssh_harden: true
+os_prep_ssh_root_login: "no"
+os_prep_ssh_password_auth: "no"
+
+# Credentials (encrypted via ansible-vault in group_vars/all/vault.yml)
+# os_prep_ssh_user:
+# os_prep_ssh_key_path:
+# os_prep_vault_password:

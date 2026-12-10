@@ -1,0 +1,10 @@
+---
+all:
+  children:
+    control_plane:
+      hosts:
+        ops-server:
+          ansible_host: 127.0.0.1
+          ansible_connection: local
+    workers:
+      hosts: {}
