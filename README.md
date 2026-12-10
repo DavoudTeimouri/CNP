@@ -18,6 +18,88 @@ Step-by-step guide for Cloud-Native Stack deployment, management, maintenance an
 - `lib/ansible/task-wrapper.yml` — Shared Ansible task wrapper for consistent error handling
 - `lib/sh/logging.sh` — Shared shell logging/error-handling library
 
+## How to Use This Repository
+
+### Download or Clone
+
+```bash
+# Option A: Clone via SSH (recommended)
+git clone git@github.com:DavoudTeimouri/CNP.git
+cd CNP
+
+# Option B: Download as ZIP from GitHub UI, unzip, then:
+cd CNP
+```
+
+### Step 0: Prepare the Operation Server
+
+The operation server is the control node that runs all Ansible playbooks. Provision a VM matching `docs/deployment/operation-server.md`, then:
+
+```bash
+# SSH into the VM as root or an admin user with sudo
+
+# Run the bootstrap shell script (installs Python, Ansible, creates 'ops' user, sets up vault)
+sudo bash ops/bootstrap-op-server.sh
+
+# Replace the generated vault password with your own
+echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
+chmod 600 /workspace/.vault_pass
+chown ops:ops /workspace/.vault_pass
+
+# Distribute the ops SSH public key to all target nodes
+sudo -u ops cat /home/ops/.ssh/id_ed25519.pub
+# Add this key to ~/.ssh/authorized_keys on every target node
+```
+
+### Step 1: Prepare Operating System on All Nodes
+
+Run on every target node before any role is applied:
+
+```bash
+# Switch to ops user
+sudo -iu ops
+cd /workspace/ansible
+
+# Run OS preparation on all targets
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  --vault-password-file /workspace/.vault_pass
+```
+
+This sets chrony time reference, disables unnecessary services, disables SELinux (RHEL-based), turns off swap, installs base packages, sets kernel parameters, and hardens SSH.
+
+### Step 2: Deploy Registry Manager (Nexus + Harbor)
+
+Run on a separated server dedicated to hosting repository/registry managers:
+
+```bash
+# Add the registry server to inventory.yml under [registry] group, then:
+
+ansible-playbook -i inventory.yml ops/ansible/deploy-registry.yml \
+  --vault-password-file /workspace/.vault_pass \
+  -e "registry_server=registry.example.com"
+```
+
+After deployment:
+- Nexus UI: `http://<registry-ip>:8081` (admin/admin123 — change on first login)
+- Harbor UI: `https://<registry-ip>` (admin/Harbor12345 — change on first login)
+
+### Step 3: Deploy Cloud-Native Stack on Cluster
+
+Follow `docs/deployment/` for infrastructure provisioning, cluster bootstrap, and application deployment.
+
+## Documents
+
+| Document | Path | Contents |
+|---|---|---|
+| Operating System Preparation | This README (section 1) | chrony, SELinux, swap, packages, SSH hardening |
+| Operation Server | `docs/deployment/operation-server.md` | Hardware/software/network/security specs, bootstrap steps |
+| Registry Manager | `docs/deployment/registry-manager.md` | Nexus + Harbor via Docker Compose, hardware, network, backup |
+| Deployment | `docs/deployment/README.md` | Prerequisites, infrastructure, cluster bootstrap, apps |
+| Management | `docs/management/README.md` | Scaling, configuration, access control, incident response |
+| Maintenance | `docs/maintenance/README.md` | Upgrades, patches, backup/restore, certificate rotation |
+| Troubleshooting | `docs/troubleshooting/README.md` | Connectivity, scheduling, networking, observability |
+
+
 ## 1. Operating System Preparation
 
 Run on every node before any role is applied. Playbook: `ops/ansible/os-prep.yml`.
