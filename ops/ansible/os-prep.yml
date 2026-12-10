@@ -76,6 +76,52 @@
       when: os_prep_swap_off | bool
       changed_when: false
 
+    - name: Stop and mask systemd-swap service (modern distros)
+      ansible.builtin.systemd:
+        name: systemd-swap
+        state: stopped
+        enabled: no
+        masked: yes
+      when: os_prep_swap_off | bool
+      ignore_errors: yes
+
+    - name: Mask swap.target to prevent any swap units from starting
+      ansible.builtin.systemd:
+        name: swap.target
+        state: stopped
+        enabled: no
+        masked: yes
+      when: os_prep_swap_off | bool
+      ignore_errors: yes
+
+    - name: Find all active .swap units
+      ansible.builtin.shell: systemctl list-units --type=swap --state=active --no-legend | awk '{print $1}'
+      register: active_swap_units
+      when: os_prep_swap_off | bool
+      changed_when: false
+      failed_when: false
+
+    - name: Stop and mask each active .swap unit
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: no
+        masked: yes
+      loop: "{{ active_swap_units.stdout_lines | default([]) }}"
+      when:
+        - os_prep_swap_off | bool
+        - active_swap_units.stdout_lines | length > 0
+      ignore_errors: yes
+
+    - name: Disable zram-generator if present
+      ansible.builtin.systemd:
+        name: systemd-zram-setup@zram0
+        state: stopped
+        enabled: no
+        masked: yes
+      when: os_prep_swap_off | bool
+      ignore_errors: yes
+
     - name: Set kernel parameters
       ansible.posix.sysctl:
         name: "{{ item.key }}"
