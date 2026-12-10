@@ -1,0 +1,167 @@
+---
+- name: Deploy Registry Manager (Nexus + Harbor)
+  hosts: registry
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - ../../vars/main.yml
+    - ../../lib/ansible/logging.yml
+
+  vars:
+    os_prep_log_level: "info"
+    os_prep_fail_fast: false
+
+    registry_data_root: "/workspace/registry"
+    registry_nexus_port: 8081
+    registry_harbor_port: 443
+    registry_hostname: "registry.example.com"
+
+    nexus_version: "3.66.0"
+    harbor_version: "2.11.0"
+
+  pre_tasks:
+    - name: LOG - Deploy registry manager start
+      ansible.builtin.debug:
+        msg: "=== Deploy Registry Manager started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
+
+    - name: LOG - Registry server detection
+      ansible.builtin.debug:
+        msg: "Deploying Nexus {{ nexus_version }} + Harbor {{ harbor_version }} on {{ ansible_distribution }} {{ ansible_distribution_version }}"
+      when: os_prep_log_level == 'debug'
+
+  tasks:
+    - name: Install Docker
+      ansible.builtin.package:
+        name:
+          - docker.io
+          - docker-compose-plugin
+        state: present
+      register: docker_install
+      failed_when: false
+      changed_when: docker_install.changed
+
+    - name: LOG - Docker install result
+      ansible.builtin.debug:
+        msg: "Docker install: {{ 'changed' if docker_install.changed else 'ok' }}{{ ' - failed' if docker_install.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Fail fast if Docker install failed
+      ansible.builtin.fail:
+        msg: "Docker installation failed on {{ inventory_hostname }}"
+      when:
+        - docker_install.failed
+        - os_prep_fail_fast | bool
+
+    - name: Create registry data directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ registry_data_root }}"
+        - "{{ registry_data_root }}/nexus-data"
+        - "{{ registry_data_root }}/harbor"
+      register: data_dirs
+      failed_when: false
+      changed_when: data_dirs.changed
+
+    - name: LOG - Data directories result
+      ansible.builtin.debug:
+        msg: "Data directories: {{ 'changed' if data_dirs.changed else 'ok' }}{{ ' - failed' if data_dirs.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Deploy Nexus via Docker Compose
+      ansible.builtin.copy:
+        dest: "{{ registry_data_root }}/nexus/docker-compose.yml"
+        content: |
+          version: "3.8"
+          services:
+            nexus:
+              image: sonatype/nexus3:{{ nexus_version }}
+              container_name: nexus
+              ports:
+                - "{{ registry_nexus_port }}:8081"
+              volumes:
+                - ./nexus-data:/nexus-data
+              restart: unless-stopped
+        owner: root
+        group: root
+        mode: "0644"
+      register: nexus_compose
+      failed_when: false
+      changed_when: nexus_compose.changed
+
+    - name: LOG - Nexus compose result
+      ansible.builtin.debug:
+        msg: "Nexus compose: {{ 'changed' if nexus_compose.changed else 'ok' }}{{ ' - failed' if nexus_compose.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Start Nexus container
+      community.docker.docker_compose_v2:
+        project_src: "{{ registry_data_root }}/nexus"
+        state: present
+      register: nexus_start
+      failed_when: false
+      changed_when: nexus_start.changed
+
+    - name: LOG - Nexus start result
+      ansible.builtin.debug:
+        msg: "Nexus start: {{ 'changed' if nexus_start.changed else 'ok' }}{{ ' - failed' if nexus_start.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Deploy Harbor via Docker Compose
+      ansible.builtin.copy:
+        dest: "{{ registry_data_root }}/harbor/docker-compose.yml"
+        content: |
+          version: "3.8"
+          services:
+            harbor-core:
+              image: goharbor/harbor-core:{{ harbor_version }}
+              container_name: harbor-core
+              ports:
+                - "{{ registry_harbor_port }}:443"
+              volumes:
+                - ./harbor-data:/data
+              restart: unless-stopped
+        owner: root
+        group: root
+        mode: "0644"
+      register: harbor_compose
+      failed_when: false
+      changed_when: harbor_compose.changed
+
+    - name: LOG - Harbor compose result
+      ansible.builtin.debug:
+        msg: "Harbor compose: {{ 'changed' if harbor_compose.changed else 'ok' }}{{ ' - failed' if harbor_compose.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Start Harbor container
+      community.docker.docker_compose_v2:
+        project_src: "{{ registry_data_root }}/harbor"
+        state: present
+      register: harbor_start
+      failed_when: false
+      changed_when: harbor_start.changed
+
+    - name: LOG - Harbor start result
+      ansible.builtin.debug:
+        msg: "Harbor start: {{ 'changed' if harbor_start.changed else 'ok' }}{{ ' - failed' if harbor_start.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Warn for any deployment failures
+      ansible.builtin.debug:
+        msg: "WARNING: Registry deployment had failures - check task output"
+      when:
+        - docker_install.failed or data_dirs.failed or nexus_compose.failed or nexus_start.failed or harbor_compose.failed or harbor_start.failed
+        - os_prep_log_level in ['warn', 'info', 'debug']
+
+  post_tasks:
+    - name: LOG - Deploy registry manager complete
+      ansible.builtin.debug:
+        msg: "=== Deploy Registry Manager completed on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
