@@ -7,10 +7,140 @@
 
 set -euo pipefail
 
-LOG=/var/log/op-server-bootstrap.log
-exec > >(tee -a "$LOG") 2>&1
+# ============================================================================
+# LOGGING & ERROR HANDLING FRAMEWORK
+# ============================================================================
 
-echo "=== Operation Server Bootstrap $(date) ==="
+readonly LOG_FILE="/var/log/op-server-bootstrap.log"
+exec > >(tee -a "${LOG_FILE}") 2>&1
+
+if [[ -t 1 ]]; then
+  readonly RED='\033[0;31m'
+  readonly YELLOW='\033[1;33m'
+  readonly GREEN='\033[0;32m'
+  readonly BLUE='\033[0;34m'
+  readonly CYAN='\033[0;36m'
+  readonly NC='\033[0m'
+else
+  readonly RED=''
+  readonly YELLOW=''
+  readonly GREEN=''
+  readonly BLUE=''
+  readonly CYAN=''
+  readonly NC=''
+fi
+
+STEP=0
+TOTAL_STEPS=12
+ERRORS=0
+WARNINGS=0
+START_TIME=$(date +%s)
+
+log_timestamp() { date '+%Y-%m-%d %H:%M:%S'; }
+
+log_raw() { echo -e "$*"; }
+
+log_info() { log_raw "${BLUE}[$(log_timestamp)] [INFO]${NC} $*"; }
+
+log_warn() {
+  log_raw "${YELLOW}[$(log_timestamp)] [WARN]${NC} $*"
+  ((WARNINGS++)) || true
+}
+
+log_error() {
+  log_raw "${RED}[$(log_timestamp)] [ERROR]${NC} $*" >&2
+  ((ERRORS++)) || true
+}
+
+log_debug() {
+  if [[ "${DEBUG:-false}" == "true" ]]; then
+    log_raw "${CYAN}[$(log_timestamp)] [DEBUG]${NC} $*"
+  fi
+}
+
+log_step() {
+  ((STEP++)) || true
+  log_raw ""
+  log_raw "${GREEN}=== Step ${STEP}/${TOTAL_STEPS}: $* ===${NC}"
+}
+
+log_substep() { log_raw "  ${CYAN}->${NC} $*"; }
+
+log_success() { log_raw "  ${GREEN}✓${NC} $*"; }
+
+log_failure() { log_raw "  ${RED}✗${NC} $*"; }
+
+error_handler() {
+  local line_no=$1
+  local cmd=$2
+  local exit_code=$3
+  log_error "Command failed at line ${line_no}: ${cmd} (exit code: ${exit_code})"
+  log_error "Stack trace: ${FUNCNAME[*]}"
+}
+trap 'error_handler ${LINENO} "${BASH_COMMAND}" $?' ERR
+
+cleanup_handler() {
+  local exit_code=$?
+  local duration=$(( $(date +%s) - START_TIME ))
+  log_raw ""
+  log_raw "${GREEN}=== Bootstrap Summary ===${NC}"
+  log_info "Duration: ${duration}s"
+  log_info "Steps completed: ${STEP}/${TOTAL_STEPS}"
+  log_info "Warnings: ${WARNINGS}"
+  log_info "Errors: ${ERRORS}"
+  if [[ ${ERRORS} -gt 0 ]]; then
+    log_error "Bootstrap completed with errors. Check ${LOG_FILE}"
+    exit 1
+  else
+    log_info "Bootstrap completed successfully."
+  fi
+  exit ${exit_code}
+}
+trap cleanup_handler EXIT
+
+run_cmd() {
+  local description="$1"
+  shift
+  log_substep "${description}"
+  log_debug "Running: $*"
+  if "$@"; then
+    log_success "${description}"
+    return 0
+  else
+    local rc=$?
+    log_failure "${description} (exit code: ${rc})"
+    return ${rc}
+  fi
+}
+
+run_cmd_ignore() {
+  local description="$1"
+  shift
+  log_substep "${description}"
+  log_debug "Running (ignore errors): $*"
+  if "$@"; then
+    log_success "${description}"
+    return 0
+  else
+    local rc=$?
+    log_warn "${description} failed (exit code: ${rc}) - continuing"
+    return 0
+  fi
+}
+
+check_command() {
+  if command -v "$1" &>/dev/null; then
+    log_debug "Command '$1' found"
+    return 0
+  else
+    log_debug "Command '$1' not found"
+    return 1
+  fi
+}
+
+# ============================================================================
+# MAIN EXECUTION
+# ============================================================================
 
 # 1. Detect OS
 if [[ -f /etc/os-release ]]; then
