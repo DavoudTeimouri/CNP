@@ -11,6 +11,9 @@ Step-by-step guide for Cloud-Native Stack deployment, management, maintenance an
 - `docs/deployment/operation-server.md` — Operation server requirements and setup
 - `ops/ansible/` — Ansible playbooks (os-prep.yml)
 - `ops/bootstrap-op-server.sh` — Operation server bootstrap shell script (runs before Ansible exists)
+- `lib/ansible/logging.yml` — Shared Ansible logging/vars configuration
+- `lib/ansible/task-wrapper.yml` — Shared Ansible task wrapper for consistent error handling
+- `lib/sh/logging.sh` — Shared shell logging/error-handling library
 
 ## 1. Operating System Preparation
 
@@ -65,3 +68,102 @@ Store the vault password file (`/workspace/.vault_pass`) with `chmod 600` and ne
 - [ ] Management docs (scaling, config, access control)
 - [ ] Maintenance docs (upgrades, patches, backups)
 - [ ] Troubleshooting docs (connectivity, scheduling, networking, observability)
+
+---
+
+## Mandatory Logging & Error/Warning Handling
+
+All playbooks, scripts, and tools in this repository **must** follow the unified logging and error/warning handling framework. This is a non-negotiable rule that applies to:
+
+- Ansible playbooks (`ops/ansible/*.yml`)
+- Shell scripts (`ops/*.sh`, `ops/ansible/*.sh`)
+- Any future automation components
+
+### Framework Overview
+
+| Component | Library | Purpose |
+|---|---|---|
+| Ansible vars | `lib/ansible/logging.yml` | `ansible_log_level`, `ansible_fail_fast`, `ansible_ignore_errors_default` |
+| Ansible tasks | `lib/ansible/task-wrapper.yml` | Reusable task wrapper with register/failed_when/debug/fail pattern |
+| Shell scripts | `lib/sh/logging.sh` | `log_info/warn/error/debug`, `log_step`, `run_cmd`/`run_cmd_ignore`, ERR/EXIT traps |
+
+### Mandatory Rules
+
+#### For Ansible Playbooks
+
+1. **Include logging vars** in every playbook:
+   ```yaml
+   vars_files:
+     - ../../lib/ansible/logging.yml
+   ```
+
+2. **Every task must**:
+   - Register its result: `register: <var>`
+   - Set `failed_when: false` (failures handled explicitly)
+   - Set `changed_when: <var>.changed`
+   - Have a debug log task when log_level allows:
+     ```yaml
+     - name: "LOG: <task name>"
+       ansible.builtin.debug:
+         msg: "<task name>: {{ 'changed' if <var>.changed else 'ok' }}{{ ' - FAILED' if <var>.failed else '' }}"
+       when: ansible_log_level in ['info', 'debug']
+     ```
+
+3. **Fail fast behavior** controlled by `ansible_fail_fast` var (default: `false`)
+
+4. **Pre/post tasks** for playbook start/completion logging
+
+5. **Use `lib/ansible/task-wrapper.yml`** for consistent task execution pattern
+
+#### For Shell Scripts
+
+1. **Source shared library** before any logic:
+   ```bash
+   source "$(dirname "${BASH_SOURCE[0]}")/../lib/sh/logging.sh"
+   ```
+
+2. **Set `__TOTAL_STEPS`** for progress tracking
+
+3. **Wrap every command** with `run_cmd` (fails on error) or `run_cmd_ignore` (continues on error)
+
+4. **All output through logging functions**:
+   - `log_info` — normal operations
+   - `log_warn` — non-fatal issues (increments warning counter)
+   - `log_error` — fatal errors (increments error counter, triggers exit)
+   - `log_debug` — verbose output (when `DEBUG=true`)
+   - `log_step`/`log_substep` — progress tracking
+
+5. **ERR trap** catches failures with line number and stack trace
+
+6. **EXIT trap** prints summary: duration, steps completed, warnings, errors
+
+### Log Levels
+
+| Level | Description |
+|---|---|
+| `debug` | Verbose, includes task details and stack traces |
+| `info` | Normal operations (default) |
+| `warn` | Only warnings and errors |
+| `error` | Only errors |
+
+### Running with Debug
+
+```bash
+# Ansible
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  -e ansible_log_level=debug \
+  --vault-password-file /workspace/.vault_pass
+
+# Shell
+DEBUG=true ops/bootstrap-op-server.sh
+```
+
+### Update Rule
+
+**This section must be updated after any changes to the project** that affect:
+- Logging/error-handling framework
+- New playbooks/scripts added
+- Library functions modified
+- New mandatory rules introduced
+
+Last updated: $(date +%Y-%m-%d)
