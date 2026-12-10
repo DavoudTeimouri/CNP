@@ -1,0 +1,215 @@
+version: "3.8"
+
+services:
+  harbor-core:
+    image: goharbor/harbor-core:2.11.0
+    container_name: harbor-core
+    hostname: harbor-core
+    restart: unless-stopped
+    user: "10000:10000"
+    ports:
+      - "443:443"
+    volumes:
+      - ./harbor-data:/data
+      - ./harbor-core.yml:/etc/core/core.yml:ro
+    environment:
+      - CORE_SECRET=CHANGE_ME_CORE_SECRET
+      - CORE_URL=https://registry.example.com
+      - CORE_ADMINCRED_PASSWORD=Harbor12345
+      - CORE_METRICS_PORT=9090
+      - REGISTRY_STORAGE_PROVIDER_NAME=filesystem
+      - REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY=/registry/storage
+    healthcheck:
+      test: ["CMD", "curl", "-f", "-k", "https://localhost:443/api/v2.0/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+
+  harbor-jobservice:
+    image: goharbor/harbor-jobservice:2.11.0
+    container_name: harbor-jobservice
+    hostname: harbor-jobservice
+    restart: unless-stopped
+    user: "10000:10000"
+    volumes:
+      - ./harbor-data:/data
+    environment:
+      - JOBSERVICE_SECRET=CHANGE_ME_JOBSERVICE_SECRET
+      - JOBSERVICE_CORE_URL=https://registry.example.com
+      - JOBSERVICE_WORKERS_COUNT=10
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+
+  harbor-registry:
+    image: goharbor/registry-photon:v2.11.0
+    container_name: harbor-registry
+    hostname: harbor-registry
+    restart: unless-stopped
+    user: "10000:10000"
+    volumes:
+      - ./harbor-data:/data
+      - ./registry.yml:/etc/registry/config.yml:ro
+    environment:
+      - REGISTRY_HTTP_SECRET=CHANGE_ME_REGISTRY_SECRET
+      - REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY=/data/storage
+      - REGISTRY_HTTP_ADDR=0.0.0.0:5000
+      - REGISTRY_HTTP_TLS_CERTIFICATE=/data/cert/server.crt
+      - REGISTRY_HTTP_TLS_KEY=/data/cert/server.key
+      - REGISTRY_HTTP_TLS_LETSENCRYPT_EMAIL=admin@example.com
+      - REGISTRY_AUTH=token
+      - REGISTRY_AUTH_TOKEN_REALM=https://registry.example.com/service/token
+      - REGISTRY_AUTH_TOKEN_SERVICE=Harbor Registry
+      - REGISTRY_AUTH_TOKEN_ISSUER=Harbor
+      - REGISTRY_AUTH_TOKEN_ROOTCERTBUNDLE=/data/cert/ca.crt
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "-k", "https://localhost:5000/v2/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+
+  harbor-portal:
+    image: goharbor/harbor-portal:2.11.0
+    container_name: harbor-portal
+    hostname: harbor-portal
+    restart: unless-stopped
+    user: "10000:10000"
+    volumes:
+      - ./harbor-data:/data
+    environment:
+      - CORE_URL=https://registry.example.com
+    healthcheck:
+      test: ["CMD", "curl", "-f", "-k", "https://localhost:8080/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+
+  harbor-db:
+    image: postgres:13.12
+    container_name: harbor-db
+    hostname: harbor-db
+    restart: unless-stopped
+    user: "999:999"
+    volumes:
+      - ./harbor-data/database:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=harbor
+      - POSTGRES_PASSWORD=CHANGE_ME_DB_PASSWORD
+      - POSTGRES_DB=registry
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harbor -d registry"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+
+  harbor-redis:
+    image: redis:7.0.13-alpine
+    container_name: harbor-redis
+    hostname: harbor-redis
+    restart: unless-stopped
+    volumes:
+      - ./harbor-data/redis:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+
+  harbor-trivy:
+    image: goharbor/trivy-adapter:2.11.0
+    container_name: harbor-trivy
+    hostname: harbor-trivy
+    restart: unless-stopped
+    user: "10000:10000"
+    volumes:
+      - ./harbor-data:/data
+    environment:
+      - TRIVY_ADAPTER_SECRET=CHANGE_ME_TRIVY_SECRET
+      - TRIVY_ADAPTER_CORE_URL=https://registry.example.com
+      - TRIVY_ADAPTER_SCANNER=Trivy
+      - TRIVY_ADAPTER_NAMESPACE=trivy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+
+  harbor-backup:
+    image: alpine:3.18
+    container_name: harbor-backup
+    restart: "no"
+    volumes:
+      - ./harbor-data:/harbor-data:ro
+      - ./backup:/backup
+    command: >
+      sh -c "
+        while true; do
+          echo \"Starting Harbor backup at \$(date)...\"
+          tar czf /backup/harbor-\$(date +%F_%H-%M).tar.gz -C /harbor-data . 2>/dev/null || echo \"Backup failed\"
+          echo \"Harbor backup completed at \$(date)\"
+          sleep 24h
+        done
+      "
+    labels:
+      - "com.docker.compose.project=harbor"
+      - "com.docker.compose.service=harbor-backup"
+    depends_on:
+      - harbor-core
+
+networks:
+  default:
+    name: registry-network

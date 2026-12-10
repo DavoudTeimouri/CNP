@@ -1,0 +1,62 @@
+version: "3.8"
+
+services:
+  nexus:
+    image: sonatype/nexus3:3.66.0
+    container_name: nexus
+    hostname: nexus
+    restart: unless-stopped
+    user: "2000:2000"
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./nexus-data:/nexus-data
+      - ./nexus.properties:/sonatype-work/nexus/etc/nexus.properties:ro
+    environment:
+      - JAVA_MAX_HEAP=2048m
+      - JAVA_MIN_HEAP=1024m
+      - JAVA_UI_HOST=0.0.0.0
+      - JAVA_UI_PORT=8081
+      - JAVA_UI_CONTEXT_PATH=/
+      - NEXUS_SECURITY_RANDOMPASSWORD=false
+      - SONATYPE_DIR=/sonatype-work/nexus
+      - SONATYPE_WORK=/sonatype-work/nexus
+      - INSTALL4J_ADD_VM_PARAMS=-Djava.util.prefs.userRoot=/sonatype-work/nexus/java/.java/.userPrefs -Dsonatype.dir=/sonatype-work/nexus -Dkaraf.data=/sonatype-work/nexus -Dkaraf.etc=/etc/karaf -Djava.io.tmpdir=/sonatype-work/nexus/tmp
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/service/rest/beta/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+
+  nexus-backup:
+    image: alpine:3.18
+    container_name: nexus-backup
+    restart: "no"
+    volumes:
+      - ./nexus-data:/nexus-data:ro
+      - ./backup:/backup
+    command: >
+      sh -c "
+        while true; do
+          echo \"Starting Nexus backup at \$(date)...\"
+          tar czf /backup/nexus-\$(date +%F_%H-%M).tar.gz -C /nexus-data . 2>/dev/null || echo \"Backup failed\"
+          echo \"Nexus backup completed at \$(date)\"
+          sleep 24h
+        done
+      "
+    labels:
+      - "com.docker.compose.project=nexus"
+      - "com.docker.compose.service=nexus-backup"
+    depends_on:
+      - nexus
+
+networks:
+  default:
+    name: registry-network

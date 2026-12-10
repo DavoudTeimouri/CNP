@@ -19,6 +19,13 @@
     nexus_version: "3.66.0"
     harbor_version: "2.11.0"
 
+    # Paths to advanced compose files (version-controlled, separate per service)
+    nexus_compose_src: "ops/ansible/registry/nexus/docker-compose.yml"
+    harbor_compose_src: "ops/ansible/registry/harbor/docker-compose.yml"
+
+    nexus_compose_dest: "{{ registry_data_root }}/nexus/docker-compose.yml"
+    harbor_compose_dest: "{{ registry_data_root }}/harbor/docker-compose.yml"
+
   pre_tasks:
     - name: LOG - Deploy registry manager start
       ansible.builtin.debug:
@@ -63,8 +70,12 @@
         mode: "0755"
       loop:
         - "{{ registry_data_root }}"
-        - "{{ registry_data_root }}/nexus-data"
+        - "{{ registry_data_root }}/nexus"
+        - "{{ registry_data_root }}/nexus/nexus-data"
+        - "{{ registry_data_root }}/nexus/backup"
         - "{{ registry_data_root }}/harbor"
+        - "{{ registry_data_root }}/harbor/harbor-data"
+        - "{{ registry_data_root }}/harbor/backup"
       register: data_dirs
       failed_when: false
       changed_when: data_dirs.changed
