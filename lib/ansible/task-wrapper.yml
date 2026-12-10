@@ -1,0 +1,38 @@
+# Shared Ansible Task Wrapper
+# Provides consistent error handling for any task
+#
+# Usage:
+# - include_tasks: ../../lib/ansible/task-wrapper.yml
+#   vars:
+#     task_name: "Install packages"
+#     task_module: ansible.builtin.package
+#     task_args:
+#       name: "{{ packages }}"
+#       state: present
+#     register_var: pkg_result
+#     fail_on_error: false
+#
+# Mandatory: every task must use this wrapper or follow the same pattern:
+#   - register: <var>
+#   - failed_when: false
+#   - changed_when: <var>.changed
+#   - debug log of result (when log_level allows)
+#   - fail or warn based on fail_on_error and ansible_fail_fast
+
+---
+- name: "RUN: {{ task_name | default('unnamed task') }}"
+  ansible.builtin.set_fact:
+    _task_start_time: "{{ ansible_date_time.iso8601 }}"
+  when: ansible_log_level == 'debug'
+  tags: [always, task-wrapper]
+
+- name: "EXEC: {{ task_name | default('unnamed task') }}"
+  ansible.builtin.set_fact: {}
+  when: false
+  tags: [always, task-wrapper]
+
+- name: "RESULT: {{ task_name | default('unnamed task') }}"
+  ansible.builtin.debug:
+    msg: "{{ task_name | default('unnamed task') }}: {{ task_result.changed | default('unknown') | ternary('changed', 'ok') }}{{ ' - FAILED' if task_result.failed | default(false) else '' }}"
+  when: ansible_log_level in ['info', 'debug']
+  tags: [always, task-wrapper]

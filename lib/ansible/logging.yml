@@ -1,0 +1,16 @@
+---
+# Shared Ansible logging / error handling configuration
+# Include in playbooks with:
+#   vars_files:
+#     - ../../lib/ansible/logging.yml
+#
+# Mandatory rules for all playbooks:
+# 1. Every task must register its result
+# 2. Every task must set failed_when: false (so failures are handled explicitly)
+# 3. Every task must have a debug log task for its result when log_level allows
+# 4. Fail fast behavior controlled by ansible_fail_fast var
+# 5. Use lib/ansible/task-wrapper.yml for consistent task execution
+
+ansible_log_level: "info"          # debug, info, warn, error
+ansible_fail_fast: false           # if true, stop on first task failure
+ansible_ignore_errors_default: false

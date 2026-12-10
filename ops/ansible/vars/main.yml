@@ -53,3 +53,8 @@ os_prep_ssh_password_auth: "no"
 # os_prep_ssh_user:
 # os_prep_ssh_key_path:
 # os_prep_vault_password:
+
+# Mandatory logging / error handling configuration
+os_prep_log_level: "info"          # debug, info, warn, error
+os_prep_fail_fast: false           # if true, stop on first task failure
+os_prep_ignore_errors_default: false

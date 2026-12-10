@@ -5,6 +5,18 @@
   gather_facts: yes
   vars_files:
     - ../../vars/main.yml
+    - ../../lib/ansible/logging.yml
+
+  vars:
+    os_prep_log_level: "info"
+    os_prep_fail_fast: false
+
+  pre_tasks:
+    - name: LOG - Playbook start
+      ansible.builtin.debug:
+        msg: "=== OS Preparation started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
 
   tasks:
     - name: Set OS family facts
