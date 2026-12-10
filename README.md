@@ -9,8 +9,11 @@ Step-by-step guide for Cloud-Native Stack deployment, management, maintenance an
 - `docs/maintenance/` — Upgrades, patches, backups
 - `docs/troubleshooting/` — Common issues and fixes
 - `docs/deployment/operation-server.md` — Operation server requirements and setup
-- `ops/ansible/` — Ansible playbooks (os-prep.yml)
+- `docs/deployment/registry-manager.md` — Registry manager (Nexus + Harbor) deployment via Docker Compose
+- `ops/ansible/` — Ansible playbooks (os-prep.yml, deploy-registry.yml)
 - `ops/bootstrap-op-server.sh` — Operation server bootstrap shell script (runs before Ansible exists)
+- `ops/ansible/registry/nexus/docker-compose.yml` — Advanced Docker Compose for Nexus
+- `ops/ansible/registry/harbor/docker-compose.yml` — Advanced Docker Compose for Harbor
 - `lib/ansible/logging.yml` — Shared Ansible logging/vars configuration
 - `lib/ansible/task-wrapper.yml` — Shared Ansible task wrapper for consistent error handling
 - `lib/sh/logging.sh` — Shared shell logging/error-handling library
