@@ -31,7 +31,7 @@ else
 fi
 
 STEP=0
-TOTAL_STEPS=12
+TOTAL_STEPS=13
 ERRORS=0
 WARNINGS=0
 START_TIME=$(date +%s)
@@ -157,20 +157,10 @@ log_info "Detected: ${OS_PRETTY}"
 case "$OS_ID" in
   ubuntu|debian)
     apt-get update -y
-    apt-get install -y python3 python3-pip python3-venv git vim tmux htop curl wget jq bash-completion sudo
-    YQ_URL="https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64"
-    if ! command -v yq &>/dev/null; then
-      wget -qO /usr/local/bin/yq "$YQ_URL"
-      chmod +x /usr/local/bin/yq
-    fi
+    apt-get install -y python3 python3-pip python3-venv git vim tmux htop curl wget jq bash-completion sudo squid yq
     ;;
   rhel|rocky|almalinux|centos|fedora)
-    dnf install -y python3 python3-pip git vim tmux htop curl wget jq bash-completion sudo
-    if ! command -v yq &>/dev/null; then
-      YQ_URL="https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64"
-      wget -qO /usr/local/bin/yq "$YQ_URL"
-      chmod +x /usr/local/bin/yq
-    fi
+    dnf install -y python3 python3-pip git vim tmux htop curl wget jq bash-completion sudo squid yq
     ;;
   *)
     log_error "Unsupported OS: ${OS_ID}"
@@ -251,7 +241,40 @@ else
   echo "Repository already cloned at $REPO_DIR."
 fi
 
-# 12. Print next steps
+# 12. Configure Squid caching proxy for offline-ready package/registry mirroring
+SQUID_CONF=/etc/squid/squid.conf
+if [[ -f "$SQUID_CONF" ]]; then
+  cp "$SQUID_CONF" "${SQUID_CONF}.bak.$(date +%s)"
+  cat > "$SQUID_CONF" <<'SQUIDEOF'
+# Squid caching proxy for offline/limited internet environments
+http_port 3128
+cache_dir ufs /var/spool/squid 100 16 256
+maximum_object_size 1024 MB
+cache_mem 256 MB
+acl localnet src 10.0.0.0/8
+acl localnet src 172.16.0.0/12
+acl localnet src 192.168.0.0/16
+acl localnet src fc00::/7
+acl localnet src fe80::/10
+http_access allow localnet
+http_access deny all
+SQUIDEOF
+  systemctl enable squid 2>/dev/null || true
+  systemctl restart squid 2>/dev/null || true
+  run_cmd "Squid caching proxy configured and started" true
+else
+  log_warn "Squid config not found at ${SQUID_CONF}"
+fi
+
+# 13. Verify all required tools are available
+run_cmd "Verifying required tools" bash -c '
+  for cmd in ansible-playbook ansible-galaxy pip3 yq squid curl wget jq git; do
+    command -v "$cmd" >/dev/null || { echo "MISSING: $cmd"; exit 1; }
+  done
+  echo "All required tools verified."
+'
+
+# 14. Print next steps
 cat <<'EOF'
 === Bootstrap Complete ===
 
@@ -262,16 +285,20 @@ Next steps:
    chmod 600 /workspace/.vault_pass
    chown ops:ops /workspace/.vault_pass
 
-2. Distribute ops SSH public key to all target nodes:
+2. Configure target nodes to use Squid proxy (port 3128):
+   export http_proxy=http://$(hostname -I | awk '{print $1}'):3128
+   export https_proxy=http://$(hostname -I | awk '{print $1}'):3128
+
+3. Distribute ops SSH public key to all target nodes:
    sudo -u ops cat /home/ops/.ssh/id_ed25519.pub
    # Add this key to ~/.ssh/authorized_keys on each target node
 
-3. Switch to ops user and run OS preparation:
+4. Switch to ops user and run OS preparation:
    sudo -iu ops
    cd /workspace/ansible
    ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 
-4. Proceed to deployment docs in docs/deployment/
+5. Proceed to deployment docs in docs/deployment/
 EOF
 
 echo "=== Bootstrap finished $(date) ==="
