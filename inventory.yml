@@ -37,3 +37,16 @@ all:
           ansible_host: 10.0.0.61
           ceph_role: osd
           ceph_osd_devices: /dev/vdb
+    load_balancer:
+      hosts:
+        lb-01:
+          ansible_host: 10.0.0.70
+          lb_role: primary
+          lb_vrrp_priority: 101
+        lb-02:
+          ansible_host: 10.0.0.71
+          lb_role: backup
+          lb_vrrp_priority: 100
+      vars:
+        lb_vip: 10.0.0.100
+        lb_vrrp_interface: eth0

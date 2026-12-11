@@ -59,9 +59,31 @@ os_prep_log_level: "info"          # debug, info, warn, error
 os_prep_fail_fast: false           # if true, stop on first task failure
 os_prep_ignore_errors_default: false
 
-# Ceph configuration
-ceph_version: "18.2.0"
-ceph_image: "ceph/ceph:v18.2.0"
+# Load balancer configuration
+lb_version: "1.27.0"
+keepalived_version: "2.2.0"
+haproxy_version: "3.0.0"
+lb_vip: "10.0.0.100"
+lb_vrrp_interface: "eth0"
+lb_vrrp_router_id: 55
+lb_vrrp_advert_int: 1
+lb_keepalived_auth_pass: "LB_SECRET"
+
+# Backend targets
+lb_k8s_api_host: "cp-01"
+lb_k8s_api_port: 6443
+lb_rancher_host: "rancher.example.com"
+lb_rancher_port: 443
+lb_ceph_rgw_host: "ceph.example.com"
+lb_ceph_rgw_port: 8080
+lb_grafana_host: "grafana.example.com"
+lb_grafana_port: 3000
+lb_harbor_host: "harbor.example.com"
+lb_harbor_port: 443
+lb_nexus_host: "nexus.example.com"
+lb_nexus_port: 8081
+ceph_version: "19.2.0"
+ceph_image: "ceph/ceph:v19.2.0"
 ceph_dashboard_port: 8443
 ceph_mon_port: 6789
 ceph_mgr_port: 6800
@@ -76,3 +98,54 @@ ceph_conf_dir: "/etc/ceph"
 ceph_container_engine: "docker"   # docker or podman
 ceph_rbd_pool: "rbd"
 ceph_cephfs_pool: "cephfs_data"
+
+# -------------------------------------------------------
+# Log Server Configuration — Centralized log aggregation
+# -------------------------------------------------------
+# Supported log_server_type: elk, seq, splunk, fluentd, none
+log_server_type: "elk"
+log_forwarder: "filebeat"
+log_forwarder_version: "8.x"
+
+# ELK / Logstash connection
+log_elk_host: "{{ log_elk_host | default('elk.example.com') }}"
+log_elk_port: "{{ log_elk_port | default(9200) }}"
+log_elk_ssl: "{{ log_elk_ssl | default(true) }}"
+log_elk_username: "{{ log_elk_username | default('logstash') }}"
+log_elk_password: "{{ log_elk_password | default('changeme') }}"
+
+# Seq connection
+log_seq_host: "{{ log_seq_host | default('seq.example.com') }}"
+log_seq_port: "{{ log_seq_port | default(5341) }}"
+
+# Splunk HEC connection
+log_splunk_hec_host: "{{ log_splunk_hec_host | default('splunk.example.com') }}"
+log_splunk_hec_port: "{{ log_splunk_hec_port | default(8088) }}"
+log_splunk_hec_token: "{{ log_splunk_hec_token | default('') }}"
+
+# TLS certs (encrypted via ansible-vault; never committed)
+log_elk_ca_cert: "{{ log_elk_ca_cert | default('/etc/ssl/certs/ca.crt') }}"
+log_elk_client_cert: "{{ log_elk_client_cert | default('/etc/ssl/certs/client.crt') }}"
+log_elk_client_key: "{{ log_elk_client_key | default('/etc/ssl/certs/client.key') }}"
+
+# Log paths per component (all overridable per environment)
+log_nginx_access_path: "{{ log_nginx_access_path | default('/var/log/nginx/access.log') }}"
+log_nginx_error_path: "{{ log_nginx_error_path | default('/var/log/nginx/error.log') }}"
+log_keepalived_path: "{{ log_keepalived_path | default('/var/log/keepalived/keepalived.log') }}"
+log_haproxy_path: "{{ log_haproxy_path | default('/var/log/haproxy.log') }}"
+log_docker_path: "{{ log_docker_path | default('/var/log/docker') }}"
+log_kube_apiserver_path: "{{ log_kube_apiserver_path | default('/var/log/kube-apiserver.log') }}"
+log_kube_controller_path: "{{ log_kube_controller_path | default('/var/log/kube-controller-manager.log') }}"
+log_kube_scheduler_path: "{{ log_kube_scheduler_path | default('/var/log/kube-scheduler.log') }}"
+log_kube_worker_path: "{{ log_kube_worker_path | default('/var/log/kube-worker.log') }}"
+log_ceph_path: "{{ log_ceph_path | default('/var/log/ceph') }}"
+log_registry_path: "{{ log_registry_path | default('/var/log/registry') }}"
+
+# Filebeat config dirs
+fb_conf_dir: "{{ fb_conf_dir | default('/etc/filebeat') }}"
+fb_log_dir: "{{ fb_log_dir | default('/var/log/filebeat') }}"
+
+# Custom tags / env (all overridable)
+log_elastic_apptags: "{{ log_elastic_apptags | default('cnp,lb,nginx,keepalived') }}"
+log_elastic_env: "{{ log_elastic_env | default('offline') }}"
+log_elastic_cluster: "{{ log_elastic_cluster | default('cnp') }}"

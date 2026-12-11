@@ -1,0 +1,203 @@
+---
+- name: Deploy External Load Balancer (Nginx + Keepalived with HAProxy alternative)
+  hosts: load_balancer
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - ../../vars/main.yml
+    - ../../lib/ansible/logging.yml
+
+  vars:
+    os_prep_log_level: "info"
+    os_prep_fail_fast: false
+
+    # Load balancer configuration
+    lb_role: "{{ lb_role | default('backup') }}"
+    lb_vrrp_priority: "{{ lb_vrrp_priority | default(100) }}"
+    lb_vip: "{{ lb_vip }}"
+    lb_vrrp_interface: "{{ lb_vrrp_interface }}"
+    lb_router_id: 55
+
+    # Nginx version
+    nginx_version: "{{ nginx_version }}"
+
+    # Backend targets (update IPs/names as you deploy)
+    k8s_api_host: "cp-01"
+    k8s_api_port: 6443
+    rancher_host: "rancher.example.com"
+    rancher_port: 443
+    ceph_rgw_host: "ceph.example.com"
+    ceph_rgw_port: 8080
+    grafana_host: "grafana.example.com"
+    grafana_port: 3000
+    harbor_host: "harbor.example.com"
+    harbor_port: 443
+    nexus_host: "nexus.example.com"
+    nexus_port: 8081
+
+    lb_conf_dir: "/etc/load-balancer"
+    nginx_conf_dir: "/etc/nginx"
+
+  pre_tasks:
+    - name: LOG - Load balancer deploy start
+      ansible.builtin.debug:
+        msg: "=== Deploy Load Balancer started on {{ inventory_hostname }} (role: {{ lb_role }}, VIP: {{ lb_vip }}) at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
+
+  tasks:
+    - name: LOG - Detecting LB role
+      ansible.builtin.debug:
+        msg: "Node {{ inventory_hostname }} LB role: {{ lb_role }}, VRRP priority: {{ lb_vrrp_priority }}"
+      when: os_prep_log_level == 'debug'
+
+    - name: Install dependencies (nginx, keepalived)
+      ansible.builtin.package:
+        name:
+          - nginx
+          - keepalived
+        state: present
+      register: lb_install
+      failed_when: false
+      changed_when: lb_install.changed
+
+    - name: LOG - LB install result
+      ansible.builtin.debug:
+        msg: "LB install: {{ 'changed' if lb_install.changed else 'ok' }}{{ ' - failed' if lb_install.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Fail fast if LB install failed
+      ansible.builtin.fail:
+        msg: "Load balancer package installation failed on {{ inventory_hostname }}"
+      when:
+        - lb_install.failed
+        - os_prep_fail_fast | bool
+
+    - name: Create LB config directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ lb_conf_dir }}"
+        - "{{ lb_conf_dir }}/nginx"
+        - "{{ lb_conf_dir }}/keepalived"
+        - "{{ lb_conf_dir }}/haproxy"
+        - "/etc/nginx"
+      register: lb_dirs
+      failed_when: false
+      changed_when: lb_dirs.changed
+
+    - name: LOG - LB directories result
+      ansible.builtin.debug:
+        msg: "LB directories: {{ 'changed' if lb_dirs.changed else 'ok' }}{{ ' - failed' if lb_dirs.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Deploy Nginx load balancer config
+      ansible.builtin.template:
+        src: ../templates/lb-nginx.conf.j2
+        dest: "{{ lb_conf_dir }}/nginx/nginx.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      register: nginx_conf
+      failed_when: false
+      changed_when: nginx_conf.changed
+
+    - name: LOG - Nginx config result
+      ansible.builtin.debug:
+        msg: "Nginx config: {{ 'changed' if nginx_conf.changed else 'ok' }}{{ ' - failed' if nginx_conf.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Deploy Keepalived VRRP config
+      ansible.builtin.template:
+        src: ../templates/lb-keepalived.conf.j2
+        dest: "{{ lb_conf_dir }}/keepalived/keepalived.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      register: keepalived_conf
+      failed_when: false
+      changed_when: keepalived_conf.changed
+
+    - name: LOG - Keepalived config result
+      ansible.builtin.debug:
+        msg: "Keepalived config: {{ 'changed' if keepalived_conf.changed else 'ok' }}{{ ' - failed' if keepalived_conf.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Deploy HAProxy alternative config
+      ansible.builtin.template:
+        src: ../templates/lb-haproxy.cfg.j2
+        dest: "{{ lb_conf_dir }}/haproxy/haproxy.cfg"
+        owner: root
+        group: root
+        mode: "0644"
+      register: haproxy_conf
+      failed_when: false
+      changed_when: haproxy_conf.changed
+
+    - name: LOG - HAProxy config result
+      ansible.builtin.debug:
+        msg: "HAProxy config: {{ 'changed' if haproxy_conf.changed else 'ok' }}{{ ' - failed' if haproxy_conf.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Deploy keepalived health check script
+      ansible.builtin.copy:
+        src: ../templates/lb-keepalived-check.sh.j2
+        dest: "{{ lb_conf_dir }}/keepalived/check-nginx.sh"
+        owner: root
+        group: root
+        mode: "0755"
+      register: haproxy_conf_check
+      failed_when: false
+      changed_when: haproxy_conf_check.changed
+
+    - name: Test nginx configuration
+      ansible.builtin.command: nginx -t -c "{{ lb_conf_dir }}/nginx/nginx.conf"
+      register: nginx_test
+      changed_when: false
+      failed_when: false
+
+    - name: LOG - nginx -t result
+      ansible.builtin.debug:
+        msg: "nginx -t: {{ nginx_test.stdout_lines | default([]) | join(' ') }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Enable and start nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: started
+        enabled: yes
+      register: nginx_service
+      failed_when: false
+      changed_when: nginx_service.changed
+
+    - name: Enable and start keepalived
+      ansible.builtin.systemd:
+        name: keepalived
+        state: started
+        enabled: yes
+      register: keepalived_service
+      failed_when: false
+      changed_when: keepalived_service.changed
+
+    - name: LOG - Service results
+      ansible.builtin.debug:
+        msg: "nginx: {{ 'started' if nginx_service.changed else 'ok' }}, keepalived: {{ 'started' if keepalived_service.changed else 'ok' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Warn for any deployment failures
+      ansible.builtin.debug:
+        msg: "WARNING: Load balancer deployment had failures on {{ inventory_hostname }} - check task output"
+      when:
+        - lb_install.failed or nginx_conf.failed or keepalived_conf.failed or haproxy_conf.failed or nginx_test.failed or nginx_service.failed or keepalived_service.failed
+        - os_prep_log_level in ['warn', 'info', 'debug']
+
+  post_tasks:
+    - name: LOG - Load balancer deploy complete
+      ansible.builtin.debug:
+        msg: "=== Deploy Load Balancer completed on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost

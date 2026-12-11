@@ -1,0 +1,85 @@
+# {{ ansible_managed }}
+# Filebeat configuration — centralized log shipping
+# All paths/targets are variable-driven via ops/ansible/vars/main.yml
+
+filebeat.inputs:
+  - type: log
+    enabled: {{ fb_log_input_enabled | default(true) }}
+    paths:
+      {% for p in fb_default_log_paths %}
+      - {{ p }}
+      {% endfor %}
+    json.message_key: {{ fb_json_message_key | default('message') }}
+    json.keys_under_root: {{ fb_json_keys_under_root | default(true) }}
+    exclude_lines: {{ fb_exclude_lines | default([]) }}
+    include_lines: {{ fb_include_lines | default([]) }}
+
+  - type: log
+    enabled: {{ fb_docker_log_enabled | default(true) }}
+    paths:
+      - {{ fb_docker_log_path | default('/var/log/docker/*.log') }}
+    json.message_key: {{ fb_json_message_key | default('message') }}
+    json.keys_under_root: {{ fb_json_keys_under_root | default(true) }}
+
+processors:
+  - add_host_metadata:
+      when: not event.has_field("host")
+  - add_cloud_metadata: ~
+  - add_docker_metadata: ~
+  - add_kubernetes_metadata: ~
+  - add_fields:
+      logserver_type: "{{ log_server_type }}"
+      environment: "{{ log_elastic_env }}"
+      app: "cnp-lb-{{ lb_role | default('unknown') }}"
+      cluster: "{{ log_elastic_cluster }}"
+      service: "{{ log_elastic_service | default('cnp') }}"
+      node: "{{ inventory_hostname }}"
+
+output.logstash:
+  enabled: {{ fb_logstash_output_enabled | default(false) }}
+  hosts: ["{{ log_elk_host }}:{{ log_elk_port }}"]
+  ssl.certificate_authorities: ["/etc/filebeat/certs/ca.crt"]
+  ssl.certificate: "/etc/filebeat/certs/client.crt"
+  ssl.key: "/etc/filebeat/certs/client.key"
+  index: "cnp-logs-%{[agent.version]}-%{+yyyy.MM.dd}"
+  pipeline: "cnp-lb"
+  timeout: {{ fb_output_timeout | default('30s') }}
+
+output.elasticsearch:
+  enabled: {{ fb_elasticsearch_output_enabled | default(false) }}
+  hosts: ["{{ log_elk_host }}:{{ log_elk_port }}"]
+  username: "{{ log_elk_username }}"
+  password: "{{ log_elk_password }}"
+  ssl.certificate_authorities: ["/etc/filebeat/certs/ca.crt"]
+  index: "cnp-logs-%{[agent.version]}-%{+yyyy.MM.dd}"
+
+output.kafka:
+  enabled: {{ fb_kafka_output_enabled | default(false) }}
+  hosts: ["{{ log_kafka_bootstrap_servers | default('kafka:9092') }}"]
+  topic: "{{ log_kafka_topic | default('cnp-logs') }}"
+  ssl.certificate_authorities: ["/etc/filebeat/certs/ca.crt"]
+
+output.console:
+  enabled: {{ fb_console_output_enabled | default(false) }}
+  pretty: {{ fb_console_pretty | default(false) }}
+
+# Optional Seq output (uncomment to use)
+# output.seq:
+#   enabled: {{ fb_seq_output_enabled | default(false) }}
+#   address: "{{ log_seq_host }}:{{ log_seq_port }}"
+#   api_key: "{{ log_seq_api_key | default('') }}"
+
+# Optional Splunk HEC output (uncomment to use)
+# output.splunk:
+#   enabled: {{ fb_splunk_output_enabled | default(false) }}
+#   hec:
+#     address: "{{ log_splunk_hec_host }}:{{ log_splunk_hec_port }}"
+#     token: "{{ log_splunk_hec_token }}"
+#     tls: {{ log_splunk_hec_tls | default(true) }}
+#     index: "{{ log_splunk_hec_index | default('cnp') }}"
+
+logging.level: {{ fb_log_level | default('info') }}
+logging.files:
+  path: "{{ fb_log_dir | default('/var/log/filebeat') }}"
+  name: filebeat
+  keepfiles: {{ fb_log_keepfiles | default(7) }}
