@@ -163,10 +163,10 @@ log_info "Detected: ${OS_PRETTY}"
 case "$OS_ID" in
   ubuntu|debian)
     apt-get update -y
-    apt-get install -y python3 python3-pip python3-venv git vim tmux htop curl wget jq bash-completion sudo squid yq nginx podman
+    apt-get install -y python3 python3-pip python3-venv git vim tmux htop curl wget jq bash-completion sudo squid yq nginx podman cephadm ceph-common
     ;;
   rhel|rocky|almalinux|centos|fedora)
-    dnf install -y python3 python3-pip git vim tmux htop curl wget jq bash-completion sudo squid yq
+    dnf install -y python3 python3-pip git vim tmux htop curl wget jq bash-completion sudo squid yq nginx podman cephadm ceph-common
     ;;
   *)
     log_error "Unsupported OS: ${OS_ID}"

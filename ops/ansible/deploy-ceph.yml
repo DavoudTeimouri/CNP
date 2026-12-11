@@ -1,0 +1,202 @@
+---
+- name: Deploy Ceph Storage Cluster via cephadm (binaries)
+  hosts: ceph
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - ../../vars/main.yml
+    - ../../lib/ansible/logging.yml
+
+  vars:
+    os_prep_log_level: "info"
+    os_prep_fail_fast: false
+
+    # Container engine used by cephadm
+    ceph_engine: "{{ ceph_container_engine }}"
+
+    # Reverse proxy (Nginx on registry server) for OS updates + image pulls
+    reverse_proxy_host: "registry.example.com"
+    reverse_proxy_port: 3128
+
+    # Ceph cluster settings
+    ceph_cluster_name: "{{ ceph_cluster_name }}"
+    ceph_public_network: "{{ ceph_public_network }}"
+    ceph_cluster_network: "{{ ceph_cluster_network }}"
+
+    # Derived per-host role
+    ceph_role: "{{ ceph_role | default('osd') }}"
+
+  pre_tasks:
+    - name: LOG - Ceph binary deploy start
+      ansible.builtin.debug:
+        msg: "=== Deploy Ceph via cephadm started on {{ inventory_hostname }} (role: {{ ceph_role }}) at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
+
+  tasks:
+    - name: LOG - Detecting Ceph role
+      ansible.builtin.debug:
+        msg: "Node {{ inventory_hostname }} ceph role: {{ ceph_role }}"
+      when: os_prep_log_level == 'debug'
+
+    - name: Ensure cephadm and ceph-common are installed
+      ansible.builtin.package:
+        name:
+          - cephadm
+          - ceph-common
+        state: present
+      register: ceph_pkg_install
+      failed_when: false
+      changed_when: ceph_pkg_install.changed
+
+    - name: LOG - cephadm install result
+      ansible.builtin.debug:
+        msg: "cephadm install: {{ 'changed' if ceph_pkg_install.changed else 'ok' }}{{ ' - failed' if ceph_pkg_install.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Fail fast if cephadm install failed
+      ansible.builtin.fail:
+        msg: "cephadm installation failed on {{ inventory_hostname }}"
+      when:
+        - ceph_pkg_install.failed
+        - os_prep_fail_fast | bool
+
+    - name: Configure apt/dnf to use reverse proxy for OS updates
+      ansible.builtin.blockinfile:
+        path: /etc/apt/apt.conf.d/99cproxy
+        create: yes
+        owner: root
+        group: root
+        mode: "0644"
+        marker: "# {mark} ANSIBLE MANAGED"
+        block: |
+          Acquire::http::Proxy "http://{{ reverse_proxy_host }}:{{ reverse_proxy_port }}/";
+          Acquire::https::Proxy "http://{{ reverse_proxy_host }}:{{ reverse_proxy_port }}/";
+      when:
+        - ansible_os_family == "Debian"
+      register: apt_proxy
+      failed_when: false
+      changed_when: apt_proxy.changed
+
+    - name: Configure dnf/yum to use reverse proxy for OS updates
+      ansible.builtin.blockinfile:
+        path: /etc/dnf/dnf.conf
+        create: yes
+        owner: root
+        group: root
+        mode: "0644"
+        marker: "# {mark} ANSIBLE MANAGED"
+        block: |
+          proxy=http://{{ reverse_proxy_host }}:{{ reverse_proxy_port }}/
+      when:
+        - ansible_os_family == "RedHat"
+      register: dnf_proxy
+      failed_when: false
+      changed_when: dnf_proxy.changed
+
+    - name: LOG - Proxy config result
+      ansible.builtin.debug:
+        msg: "Reverse proxy configured for OS updates on {{ inventory_hostname }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Configure container engine to pull images via reverse proxy
+      ansible.builtin.blockinfile:
+        path: /etc/containers/registries.conf
+        create: yes
+        owner: root
+        group: root
+        mode: "0644"
+        marker: "# {mark} ANSIBLE MANAGED"
+        block: |
+          unqualified-search-registries = ["docker.io"]
+
+          [[registry]]
+          location = "docker.io"
+          mirror = "http://{{ reverse_proxy_host }}:{{ reverse_proxy_port }}"
+      register: registries_conf
+      failed_when: false
+      changed_when: registries_conf.changed
+
+    - name: LOG - Registry mirror result
+      ansible.builtin.debug:
+        msg: "Registry mirror configured on {{ inventory_hostname }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Create Ceph directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ ceph_conf_dir }}"
+        - "{{ ceph_data_dir }}"
+      register: ceph_dirs
+      failed_when: false
+      changed_when: ceph_dirs.changed
+
+    - name: LOG - Ceph directories result
+      ansible.builtin.debug:
+        msg: "Ceph directories: {{ 'changed' if ceph_dirs.changed else 'ok' }}{{ ' - failed' if ceph_dirs.failed else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Bootstrap cephadm on first MON node
+      ansible.builtin.command: >
+        cephadm bootstrap
+        --mon-ip {{ ansible_host }}
+        --cluster-name {{ ceph_cluster_name }}
+        --public-network {{ ceph_public_network }}
+        --cluster-network {{ ceph_cluster_network }}
+        --registry-image {{ ceph_image }}
+        --dry-run
+      register: ceph_bootstrap
+      failed_when: false
+      changed_when: ceph_bootstrap.changed
+      when:
+        - ceph_role == 'mon'
+        - ansible_inventory_hostnames['ceph'] | first == inventory_hostname
+      ignore_errors: yes
+
+    - name: LOG - cephadm bootstrap result
+      ansible.builtin.debug:
+        msg: "cephadm bootstrap on {{ inventory_hostname }}: {{ ceph_bootstrap.stdout | default('skipped') | truncate(200) }}"
+      when:
+        - ceph_role == 'mon'
+        - ansible_inventory_hostnames['ceph'] | first == inventory_hostname
+      ignore_errors: yes
+
+    - name: Add host to cephadm cluster
+      ansible.builtin.command: >
+        cephadm add-host
+        --ip {{ ansible_host }}
+        --labels {{ ceph_role }}
+      register: ceph_add_host
+      failed_when: false
+      changed_when: ceph_add_host.changed
+      when:
+        - ceph_role == 'mon'
+        - ansible_inventory_hostnames['ceph'] | first != inventory_hostname
+      ignore_errors: yes
+
+    - name: LOG - cephadm add-host result
+      ansible.builtin.debug:
+        msg: "cephadm add-host on {{ inventory_hostname }}: {{ ceph_add_host.stdout | default('skipped') | truncate(200) }}"
+      when:
+        - ceph_role == 'mon'
+        - ansible_inventory_hostnames['ceph'] | first != inventory_hostname
+      ignore_errors: yes
+
+    - name: Warn for any deployment failures
+      ansible.builtin.debug:
+        msg: "WARNING: Ceph deployment had issues on {{ inventory_hostname }} - check task output"
+      when:
+        - ceph_pkg_install.failed
+        - os_prep_log_level in ['warn', 'info', 'debug']
+
+  post_tasks:
+    - name: LOG - Ceph binary deploy complete
+      ansible.builtin.debug:
+        msg: "=== Deploy Ceph via cephadm completed on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
