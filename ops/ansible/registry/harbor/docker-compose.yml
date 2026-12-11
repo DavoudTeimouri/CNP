@@ -2,7 +2,7 @@ version: "3.8"
 
 services:
   harbor-core:
-    image: goharbor/harbor-core:2.11.0
+    image: goharbor/harbor-core:2.12.0
     container_name: harbor-core
     hostname: harbor-core
     restart: unless-stopped
@@ -33,7 +33,7 @@ services:
           memory: 2G
 
   harbor-jobservice:
-    image: goharbor/harbor-jobservice:2.11.0
+    image: goharbor/harbor-jobservice:2.12.0
     container_name: harbor-jobservice
     hostname: harbor-jobservice
     restart: unless-stopped
@@ -58,7 +58,7 @@ services:
           memory: 1G
 
   harbor-registry:
-    image: goharbor/registry-photon:v2.11.0
+    image: goharbor/registry-photon:v2.12.0
     container_name: harbor-registry
     hostname: harbor-registry
     restart: unless-stopped
@@ -94,7 +94,7 @@ services:
           memory: 1G
 
   harbor-portal:
-    image: goharbor/harbor-portal:2.11.0
+    image: goharbor/harbor-portal:2.12.0
     container_name: harbor-portal
     hostname: harbor-portal
     restart: unless-stopped
@@ -117,7 +117,7 @@ services:
           memory: 512M
 
   harbor-db:
-    image: postgres:13.12
+    image: postgres:16.4
     container_name: harbor-db
     hostname: harbor-db
     restart: unless-stopped
@@ -142,7 +142,7 @@ services:
           memory: 1G
 
   harbor-redis:
-    image: redis:7.0.13-alpine
+    image: redis:7.4.0-alpine
     container_name: harbor-redis
     hostname: harbor-redis
     restart: unless-stopped

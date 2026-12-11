@@ -2,7 +2,7 @@ version: "3.8"
 
 services:
   nginx-reverse-proxy:
-    image: nginx:1.25-alpine
+    image: nginx:1.27.0
     container_name: nginx-reverse-proxy
     hostname: nginx-reverse-proxy
     restart: unless-stopped
