@@ -19,12 +19,14 @@
     nexus_version: "3.66.0"
     harbor_version: "2.11.0"
 
-    # Paths to advanced compose files (version-controlled, separate per service)
-    nexus_compose_src: "ops/ansible/registry/nexus/docker-compose.yml"
-    harbor_compose_src: "ops/ansible/registry/harbor/docker-compose.yml"
+    # Compose services to deploy on the registry server
+    # REMOVE 'nginx' FROM THIS LIST IF YOU DON'T WANT TO USE A REVERSE PROXY
+    compose:
+      - nexus
+      - harbor
+      - nginx
 
-    nexus_compose_dest: "{{ registry_data_root }}/nexus/docker-compose.yml"
-    harbor_compose_dest: "{{ registry_data_root }}/harbor/docker-compose.yml"
+    compose_path: "ops/ansible/registry/"
 
   pre_tasks:
     - name: LOG - Deploy registry manager start
@@ -71,11 +73,8 @@
       loop:
         - "{{ registry_data_root }}"
         - "{{ registry_data_root }}/nexus"
-        - "{{ registry_data_root }}/nexus/nexus-data"
-        - "{{ registry_data_root }}/nexus/backup"
         - "{{ registry_data_root }}/harbor"
-        - "{{ registry_data_root }}/harbor/harbor-data"
-        - "{{ registry_data_root }}/harbor/backup"
+        - "{{ registry_data_root }}/nginx"
       register: data_dirs
       failed_when: false
       changed_when: data_dirs.changed
@@ -85,69 +84,49 @@
         msg: "Data directories: {{ 'changed' if data_dirs.changed else 'ok' }}{{ ' - failed' if data_dirs.failed else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
-    - name: Deploy Nexus compose file (advanced)
+    - name: Deploy compose files
       ansible.builtin.copy:
-        src: "{{ nexus_compose_src }}"
-        dest: "{{ nexus_compose_dest }}"
+        src: "{{ compose_path }}{{ item }}/docker-compose.yml"
+        dest: "{{ registry_data_root }}/{{ item }}/docker-compose.yml"
         owner: root
         group: root
         mode: "0644"
-      register: nexus_compose
+      loop: "{{ compose }}"
+      register: compose_files
       failed_when: false
-      changed_when: nexus_compose.changed
+      changed_when: compose_files.changed
 
-    - name: LOG - Nexus compose result
+    - name: LOG - Compose files result
       ansible.builtin.debug:
-        msg: "Nexus compose: {{ 'changed' if nexus_compose.changed else 'ok' }}{{ ' - failed' if nexus_compose.failed else '' }}"
+        msg: "Compose {{ item.item }}: {{ 'changed' if item.changed else 'ok' }}{{ ' - failed' if item.failed else '' }}"
+      loop: "{{ compose_files.results }}"
       when: os_prep_log_level in ['info', 'debug']
 
-    - name: Start Nexus container
+    - name: Start compose services
       community.docker.docker_compose_v2:
-        project_src: "{{ registry_data_root }}/nexus"
+        project_src: "{{ registry_data_root }}/{{ item }}"
         state: present
-      register: nexus_start
+      loop: "{{ compose }}"
+      register: compose_services
       failed_when: false
-      changed_when: nexus_start.changed
+      changed_when: compose_services.changed
 
-    - name: LOG - Nexus start result
+    - name: LOG - Compose services result
       ansible.builtin.debug:
-        msg: "Nexus start: {{ 'changed' if nexus_start.changed else 'ok' }}{{ ' - failed' if nexus_start.failed else '' }}"
+        msg: "Compose {{ item.item }}: {{ 'changed' if item.changed else 'ok' }}{{ ' - failed' if item.failed else '' }}"
+      loop: "{{ compose_services.results }}"
       when: os_prep_log_level in ['info', 'debug']
 
-    - name: Deploy Harbor compose file (advanced)
-      ansible.builtin.copy:
-        src: "{{ harbor_compose_src }}"
-        dest: "{{ harbor_compose_dest }}"
-        owner: root
-        group: root
-        mode: "0644"
-      register: harbor_compose
-      failed_when: false
-      changed_when: harbor_compose.changed
-
-    - name: LOG - Harbor compose result
-      ansible.builtin.debug:
-        msg: "Harbor compose: {{ 'changed' if harbor_compose.changed else 'ok' }}{{ ' - failed' if harbor_compose.failed else '' }}"
-      when: os_prep_log_level in ['info', 'debug']
-
-    - name: Start Harbor container
-      community.docker.docker_compose_v2:
-        project_src: "{{ registry_data_root }}/harbor"
-        state: present
-      register: harbor_start
-      failed_when: false
-      changed_when: harbor_start.changed
-
-    - name: LOG - Harbor start result
-      ansible.builtin.debug:
-        msg: "Harbor start: {{ 'changed' if harbor_start.changed else 'ok' }}{{ ' - failed' if harbor_start.failed else '' }}"
-      when: os_prep_log_level in ['info', 'debug']
+    - name: Remove proxy compose if not needed
+      ansible.builtin.command: rm -rf ops/ansible/registry/nginx-compose.yml
+      when: "'nginx' not in compose"
+      ignore_errors: yes
 
     - name: Warn for any deployment failures
       ansible.builtin.debug:
         msg: "WARNING: Registry deployment had failures - check task output"
       when:
-        - docker_install.failed or data_dirs.failed or nexus_compose.failed or nexus_start.failed or harbor_compose.failed or harbor_start.failed
+        - docker_install.failed or data_dirs.failed or compose_files.failed or compose_services.failed
         - os_prep_log_level in ['warn', 'info', 'debug']
 
   post_tasks:

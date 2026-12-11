@@ -1,0 +1,36 @@
+version: "3.8"
+
+services:
+  nginx-reverse-proxy:
+    image: nginx:1.25-alpine
+    container_name: nginx-reverse-proxy
+    hostname: nginx-reverse-proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    environment:
+      - NEXUS_BACKEND=http://nexus:8081
+      - HARBOR_BACKEND=https://harbor-core:443
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:80/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    depends_on:
+      - nexus
+      - harbor-core
+
+networks:
+  default:
+    name: registry-network
