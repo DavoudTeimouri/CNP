@@ -62,7 +62,7 @@ and packages before transferring them to the offline environment:
 
 | Tool | Source | Purpose |
 |------|--------|---------|
-| crane | distro or GitHub (mikefarah/yq ecosystem) | Push/pull OCI images |
+| crane | distro or GitHub (google/go-containerregistry) | Push/pull OCI images |
 | skopeo | distro | Copy images between registries |
 | docker | distro | Load/save image tarballs |
 | apt-mirror | distro | Mirror Debian/Ubuntu repos |

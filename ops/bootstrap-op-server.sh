@@ -14,6 +14,12 @@ set -euo pipefail
 readonly LOG_FILE="/var/log/op-server-bootstrap.log"
 exec > >(tee -a "${LOG_FILE}") 2>&1
 
+# 0. Sanity check: must run as root
+if [[ ${EUID} -ne 0 ]]; then
+  log_error "This script must be run as root or with sudo."
+  exit 1
+fi
+
 if [[ -t 1 ]]; then
   readonly RED='\033[0;31m'
   readonly YELLOW='\033[1;33m'
@@ -31,7 +37,7 @@ else
 fi
 
 STEP=0
-TOTAL_STEPS=13
+TOTAL_STEPS=14
 ERRORS=0
 WARNINGS=0
 START_TIME=$(date +%s)
@@ -169,8 +175,7 @@ case "$OS_ID" in
 esac
 
 # 3. Install Ansible via pip (system-wide, latest stable)
-pip3 install --upgrade pip
-pip3 install 'ansible-core>=2.17' 'ansible>=10'
+pip3 install 'ansible-core==2.17.4' 'ansible==10.6.0'
 
 # 4. Install Ansible Galaxy collections
 ansible-galaxy collection install community.general --force
@@ -187,6 +192,7 @@ else
 fi
 
 log_info "Configuring passwordless sudo for ops"
+echo 'ops ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ops
 chmod 440 /etc/sudoers.d/ops
 visudo -cf /etc/sudoers.d/ops
 
@@ -236,7 +242,7 @@ systemctl reload sshd || systemctl reload ssh
 REPO_DIR=/workspace/ansible
 if [[ ! -d "$REPO_DIR/.git" ]]; then
   echo "Cloning repository..."
-  sudo -u ops git clone git@github.com:DavoudTeimouri/CNP.git "$REPO_DIR"
+  sudo -u ops git clone https://github.com/DavoudTeimouri/CNP.git "$REPO_DIR"
 else
   echo "Repository already cloned at $REPO_DIR."
 fi
@@ -245,32 +251,43 @@ fi
 SQUID_CONF=/etc/squid/squid.conf
 if [[ -f "$SQUID_CONF" ]]; then
   cp "$SQUID_CONF" "${SQUID_CONF}.bak.$(date +%s)"
-  cat > "$SQUID_CONF" <<'SQUIDEOF'
+  # Get ops server IP for explicit ACL
+  OP_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')
+  if [[ -z "${OP_IP}" ]]; then
+    OP_IP=$(hostname -I | awk '{print $1}')
+  fi
+  cat > "$SQUID_CONF" <<SQUIDEOF
 # Squid caching proxy for offline/limited internet environments
 http_port 3128
-cache_dir ufs /var/spool/squid 100 16 256
+cache_dir ufs /var/spool/squid 5120 16 256
 maximum_object_size 1024 MB
 cache_mem 256 MB
+visible_hostname ops-server
 acl localnet src 10.0.0.0/8
 acl localnet src 172.16.0.0/12
 acl localnet src 192.168.0.0/16
 acl localnet src fc00::/7
 acl localnet src fe80::/10
+acl localhost src 127.0.0.1/32
+acl localhost src ::1/128
+acl opsserver src ${OP_IP}/32
+http_access allow localhost
+http_access allow opsserver
 http_access allow localnet
 http_access deny all
 SQUIDEOF
-  systemctl enable squid 2>/dev/null || true
-  systemctl restart squid 2>/dev/null || true
-  run_cmd "Squid caching proxy configured and started" true
+  run_cmd "Enabling Squid service" systemctl enable squid
+  run_cmd "Starting Squid service" systemctl restart squid
 else
   log_warn "Squid config not found at ${SQUID_CONF}"
 fi
 
 # 13. Verify all required tools are available
 run_cmd "Verifying required tools" bash -c '
-  for cmd in ansible-playbook ansible-galaxy pip3 yq squid curl wget jq git; do
+  for cmd in ansible-playbook ansible-galaxy pip3 yq curl wget jq git; do
     command -v "$cmd" >/dev/null || { echo "MISSING: $cmd"; exit 1; }
   done
+  systemctl is-active --quiet squid || { echo "MISSING: squid service not active"; exit 1; }
   echo "All required tools verified."
 '
 
