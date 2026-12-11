@@ -58,3 +58,21 @@ os_prep_ssh_password_auth: "no"
 os_prep_log_level: "info"          # debug, info, warn, error
 os_prep_fail_fast: false           # if true, stop on first task failure
 os_prep_ignore_errors_default: false
+
+# Ceph configuration
+ceph_version: "18.2.0"
+ceph_image: "ceph/ceph:v18.2.0"
+ceph_dashboard_port: 8443
+ceph_mon_port: 6789
+ceph_mgr_port: 6800
+ceph_osd_port: 6801
+ceph_cluster_name: "ceph"
+ceph_fsid: ""
+ceph_monitor_address: ""
+ceph_public_network: "10.0.0.0/24"
+ceph_cluster_network: "10.0.0.0/24"
+ceph_data_dir: "/var/lib/ceph"
+ceph_conf_dir: "/etc/ceph"
+ceph_container_engine: "docker"   # docker or podman
+ceph_rbd_pool: "rbd"
+ceph_cephfs_pool: "cephfs_data"

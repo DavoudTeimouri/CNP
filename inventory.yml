@@ -15,3 +15,25 @@ all:
       hosts:
         registry-server:
           ansible_host: 10.0.0.30
+    ceph:
+      hosts:
+        ceph-mon-01:
+          ansible_host: 10.0.0.40
+          ceph_role: mon
+        ceph-mon-02:
+          ansible_host: 10.0.0.41
+          ceph_role: mon
+        ceph-mon-03:
+          ansible_host: 10.0.0.42
+          ceph_role: mon
+        ceph-mgr-01:
+          ansible_host: 10.0.0.50
+          ceph_role: mgr
+        ceph-osd-01:
+          ansible_host: 10.0.0.60
+          ceph_role: osd
+          ceph_osd_devices: /dev/vdb,/dev/vdc
+        ceph-osd-02:
+          ansible_host: 10.0.0.61
+          ceph_role: osd
+          ceph_osd_devices: /dev/vdb
