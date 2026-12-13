@@ -1,0 +1,11 @@
+# secrets — never commit
+.vault_pass
+*.vault.yml
+group_vars/**/vault.yml.bak*
+
+# local/test artifacts
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.tar
