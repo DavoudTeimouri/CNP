@@ -10,7 +10,7 @@ os_prep_time_servers:
   - 2.pool.ntp.org
   - 3.pool.ntp.org
 
-# Unnecessary services to disable (distro-agnostic names where possible)
+# Unnecessary services to disable
 os_prep_services_disable:
   - avahi-daemon
   - cups
@@ -19,7 +19,7 @@ os_prep_services_disable:
 # SELinux (RHEL-based only)
 os_prep_selinux_disable: true
 
-# Swap (recommended off for cloud-native / K8s nodes)
+# Swap
 os_prep_swap_off: true
 os_prep_swap_mounts:
   - /swap
@@ -49,27 +49,6 @@ os_prep_ssh_harden: true
 os_prep_ssh_root_login: "no"
 os_prep_ssh_password_auth: "no"
 
-# Credentials (encrypted via ansible-vault in group_vars/all/vault.yml)
-# os_prep_ssh_user:
-# os_prep_ssh_key_path:
-# os_prep_vault_password:
-
-# Mandatory logging / error handling configuration
-os_prep_log_level: "info"          # debug, info, warn, error
-os_prep_fail_fast: false           # if true, stop on first task failure
-os_prep_ignore_errors_default: false
-os_prep_config_overwrite: "{{ os_prep_config_overwrite | default('prompt') }}"
-
-# Load balancer configuration
-lb_version: "1.27.0"
-keepalived_version: "2.2.0"
-haproxy_version: "3.0.0"
-lb_vip: "10.0.0.100"
-lb_vrrp_interface: "eth0"
-lb_vrrp_router_id: 55
-lb_vrrp_advert_int: 1
-lb_keepalived_auth_pass: "LB_SECRET"
-
 # OS Update configuration
 os_prep_update_os: false          # if true, run package updates
 os_prep_update_kernel: false      # if true, update kernel (requires reboot)
@@ -84,39 +63,18 @@ os_prep_role_packages: {}         # { role_name: [package1, package2] }
 os_prep_role_services_enable: {}  # { role_name: [svc1, svc2] }
 os_prep_role_sysctl: {}           # { role_name: {key: value} }
 
-# Backend targets
-lb_k8s_api_host: "cp-01"
-lb_k8s_api_port: 6443
-lb_rancher_host: "rancher.example.com"
-lb_rancher_port: 443
-lb_ceph_rgw_host: "ceph.example.com"
-lb_ceph_rgw_port: 8080
-lb_grafana_host: "grafana.example.com"
-lb_grafana_port: 3000
-lb_harbor_host: "harbor.example.com"
-lb_harbor_port: 443
-lb_nexus_host: "nexus.example.com"
-lb_nexus_port: 8081
-ceph_version: "19.2.0"
-ceph_image: "ceph/ceph:v19.2.0"
-ceph_dashboard_port: 8443
-ceph_mon_port: 6789
-ceph_mgr_port: 6800
-ceph_osd_port: 6801
-ceph_cluster_name: "ceph"
-ceph_fsid: ""
-ceph_monitor_address: ""
-ceph_public_network: "10.0.0.0/24"
-ceph_cluster_network: "10.0.0.0/24"
-ceph_data_dir: "/var/lib/ceph"
-ceph_conf_dir: "/etc/ceph"
-ceph_container_engine: "docker"   # docker or podman
-ceph_rbd_pool: "rbd"
-ceph_cephfs_pool: "cephfs_data"
+# Mandatory logging / error handling configuration
+os_prep_log_level: "info"          # debug, info, warn, error
+os_prep_fail_fast: false           # if true, stop on first task failure
+os_prep_ignore_errors_default: false
+os_prep_config_overwrite: "{{ os_prep_config_overwrite | default('prompt') }}"
 
-# -------------------------------------------------------
+# Credentials (encrypted via ansible-vault in group_vars/all/vault.yml)
+# os_prep_ssh_user:
+# os_prep_ssh_key_path:
+# os_prep_vault_password:
+
 # Log Server Configuration — Centralized log aggregation
-# -------------------------------------------------------
 # Supported log_server_type: elk, seq, splunk, fluentd, none
 log_server_type: "none"
 log_forwarder: "filebeat"
@@ -149,18 +107,12 @@ log_nginx_error_path: "{{ log_nginx_error_path | default('/var/log/nginx/error.l
 log_keepalived_path: "{{ log_keepalived_path | default('/var/log/keepalived/keepalived.log') }}"
 log_haproxy_path: "{{ log_haproxy_path | default('/var/log/haproxy.log') }}"
 log_docker_path: "{{ log_docker_path | default('/var/log/docker') }}"
-log_kube_apiserver_path: "{{ log_kube_apiserver_path | default('/var/log/kube-apiserver.log') }}"
-log_kube_controller_path: "{{ log_kube_controller_path | default('/var/log/kube-controller-manager.log') }}"
-log_kube_scheduler_path: "{{ log_kube_scheduler_path | default('/var/log/kube-scheduler.log') }}"
-log_kube_worker_path: "{{ log_kube_worker_path | default('/var/log/kube-worker.log') }}"
-log_ceph_path: "{{ log_ceph_path | default('/var/log/ceph') }}"
-log_registry_path: "{{ log_registry_path | default('/var/log/registry') }}"
 
 # Filebeat config dirs
 fb_conf_dir: "{{ fb_conf_dir | default('/etc/filebeat') }}"
 fb_log_dir: "{{ fb_log_dir | default('/var/log/filebeat') }}"
 
 # Custom tags / env (all overridable)
-log_elastic_apptags: "{{ log_elastic_apptags | default('cnp,lb,nginx,keepalived') }}"
+log_elastic_apptags: "{{ log_elastic_apptags | default('cnp,op-server') }}"
 log_elastic_env: "{{ log_elastic_env | default('offline') }}"
 log_elastic_cluster: "{{ log_elastic_cluster | default('cnp') }}"

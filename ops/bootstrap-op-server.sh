@@ -37,7 +37,7 @@ else
 fi
 
 STEP=0
-TOTAL_STEPS=14
+TOTAL_STEPS=10
 ERRORS=0
 WARNINGS=0
 START_TIME=$(date +%s)
@@ -149,6 +149,7 @@ check_command() {
 # ============================================================================
 
 # 1. Detect OS
+log_step "Detecting OS"
 if [[ -f /etc/os-release ]]; then
   . /etc/os-release
   OS_ID="$ID"
@@ -160,14 +161,19 @@ fi
 
 log_info "Detected: ${OS_PRETTY}"
 
-# 2. Install base packages
+# 2. Install base packages (from default OS repositories)
+log_step "Installing base packages"
 case "$OS_ID" in
   ubuntu|debian)
-    apt-get update -y
-    apt-get install -y python3 python3-pip python3-venv git vim tmux htop curl wget jq bash-completion sudo squid yq nginx podman cephadm ceph-common
+    run_cmd "apt-get update" apt-get update -y
+    run_cmd "Install base packages" apt-get install -y \
+      python3 python3-pip python3-venv git vim tmux htop curl wget jq \
+      bash-completion sudo squid yq nginx podman cephadm ceph-common
     ;;
   rhel|rocky|almalinux|centos|fedora)
-    dnf install -y python3 python3-pip git vim tmux htop curl wget jq bash-completion sudo squid yq nginx podman cephadm ceph-common
+    run_cmd "Install base packages" dnf install -y \
+      python3 python3-pip git vim tmux htop curl wget jq bash-completion \
+      sudo squid yq nginx podman cephadm ceph-common
     ;;
   *)
     log_error "Unsupported OS: ${OS_ID}"
@@ -175,13 +181,18 @@ case "$OS_ID" in
     ;;
 esac
 
-# 3. Install Ansible via pip (system-wide, latest stable)
-pip3 install --break-system-packages 'ansible-core==2.17.4' 'ansible==10.6.0'
+# 3. Install Ansible via pip (system-wide, PEP 668 compat)
+log_step "Installing Ansible"
+run_cmd "Upgrading pip" pip3 install --upgrade pip --break-system-packages
+run_cmd "Installing ansible-core" pip3 install 'ansible-core==2.17.4' --break-system-packages
+run_cmd "Installing ansible" pip3 install 'ansible==10.6.0' --break-system-packages
 
 # 4. Install Ansible Galaxy collections
-ansible-galaxy collection install community.general --force
+log_step "Installing Ansible Galaxy collections"
+run_cmd "Install community.general" ansible-galaxy collection install community.general --force
 
 # 5. Create ops user with passwordless sudo
+log_step "Creating ops user"
 if ! id ops &>/dev/null; then
   case "$OS_ID" in
     ubuntu|debian) useradd -m -s /bin/bash -G sudo ops ;;
@@ -198,16 +209,19 @@ chmod 440 /etc/sudoers.d/ops
 visudo -cf /etc/sudoers.d/ops
 
 # 6. Create workspace directory structure
+log_step "Creating workspace directory structure"
 mkdir -p /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups
 chown -R ops:ops /workspace
 chmod 755 /workspace /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups
 
 # 7. Configure git for ops user
+log_step "Configuring git for ops user"
 sudo -u ops git config --global user.name "Operations"
 sudo -u ops git config --global user.email "ops@localhost"
 sudo -u ops git config --global init.defaultBranch main
 
 # 8. Setup ops SSH key (generate if missing)
+log_step "Setting up ops SSH key"
 OPS_SSH_DIR=/home/ops/.ssh
 sudo -u ops mkdir -p "$OPS_SSH_DIR"
 chmod 700 "$OPS_SSH_DIR"
@@ -221,6 +235,7 @@ fi
 log_info "Ops public key (distribute to target nodes):"
 log_raw "$(sudo -u ops cat "${OPS_SSH_DIR}/id_ed25519.pub")"
 
+# 9. Create vault password file
 log_step "Creating vault password file"
 VAULT_PASS_FILE=/workspace/.vault_pass
 if [[ -f "${VAULT_PASS_FILE}" ]]; then
@@ -240,6 +255,7 @@ chown ops:ops "$VAULT_PASS_FILE"
 chmod 600 "$VAULT_PASS_FILE"
 
 # 10. Harden SSH
+log_step "Hardening SSH"
 SSHD_CONFIG=/etc/ssh/sshd_config
 OVERWRITE_SSH="yes"
 if [[ -f "$SSHD_CONFIG" ]]; then
@@ -257,6 +273,7 @@ else
 fi
 
 # 11. Clone this repo (if not already present)
+log_step "Cloning repository"
 REPO_DIR=/workspace/ansible
 if [[ ! -d "$REPO_DIR/.git" ]]; then
   echo "Cloning repository..."
@@ -265,78 +282,35 @@ else
   echo "Repository already cloned at $REPO_DIR."
 fi
 
-# 12. Configure Squid caching proxy for offline-ready package/registry mirroring
-SQUID_CONF=/etc/squid/squid.conf
-OVERWRITE_SQUID="yes"
-if [[ -f "$SQUID_CONF" ]]; then
-  read -r -p "Squid config already exists at ${SQUID_CONF}. Overwrite? (yes/no): " OVERWRITE_SQUID
-  OVERWRITE_SQUID="${OVERWRITE_SQUID:-yes}"
-fi
-if [[ "${OVERWRITE_SQUID,,}" == "yes" ]]; then
-  cp "$SQUID_CONF" "${SQUID_CONF}.bak.$(date +%s)"
-  # Get ops server IP for explicit ACL
-  OP_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')
-  if [[ -z "${OP_IP}" ]]; then
-    OP_IP=$(hostname -I | awk '{print $1}')
-  fi
-  cat > "$SQUID_CONF" <<SQUIDEOF
-# Squid caching proxy for offline/limited internet environments
-http_port 3128
-cache_dir ufs /var/spool/squid 5120 16 256
-maximum_object_size 1024 MB
-cache_mem 256 MB
-visible_hostname ops-server
-acl localnet src 10.0.0.0/8
-acl localnet src 172.16.0.0/12
-acl localnet src 192.168.0.0/16
-acl localnet src fc00::/7
-acl localnet src fe80::/10
-acl localhost src 127.0.0.1/32
-acl localhost src ::1/128
-acl opsserver src ${OP_IP}/32
-http_access allow localhost
-http_access allow opsserver
-http_access allow localnet
-http_access deny all
-SQUIDEOF
-  run_cmd "Enabling Squid service" systemctl enable squid
-  run_cmd "Starting Squid service" systemctl restart squid
-fi
-
-# 13. Verify all required tools are available
+# 12. Verify all required tools are available
+log_step "Verifying required tools"
 run_cmd "Verifying required tools" bash -c '
   for cmd in ansible-playbook ansible-galaxy pip3 yq curl wget jq git; do
     command -v "$cmd" >/dev/null || { echo "MISSING: $cmd"; exit 1; }
   done
-  systemctl is-active --quiet squid || { echo "MISSING: squid service not active"; exit 1; }
   echo "All required tools verified."
 '
 
-# 14. Print next steps
-cat <<'EOF'
-=== Bootstrap Complete ===
-
-Next steps:
-
-1. REPLACE the vault password:
-   echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
-   chmod 600 /workspace/.vault_pass
-   chown ops:ops /workspace/.vault_pass
-
-2. Configure target nodes to use Squid proxy (port 3128):
-   export http_proxy=http://$(hostname -I | awk '{print $1}'):3128
-   export https_proxy=http://$(hostname -I | awk '{print $1}'):3128
-
-3. Distribute ops SSH public key to all target nodes:
-   sudo -u ops cat /home/ops/.ssh/id_ed25519.pub
-   # Add this key to ~/.ssh/authorized_keys on each target node
-
-4. Switch to ops user and run OS preparation:
-   sudo -iu ops
-   cd /workspace/ansible
-   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
-
-5. Proceed to deployment docs in docs/deployment/
-EOF
-
+echo ""
+echo "=== Bootstrap Complete ==="
+echo ""
+echo "Next steps:"
+echo "1. REPLACE the vault password:"
+echo "   echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass"
+echo "   chmod 600 /workspace/.vault_pass"
+echo "   chown ops:ops /workspace/.vault_pass"
+echo ""
+echo "2. Configure target nodes to use Squid proxy (port 3128):"
+echo "   export http_proxy=http://$(hostname -I | awk '{print $1}'):3128"
+echo "   export https_proxy=http://$(hostname -I | awk '{print $1}'):3128"
+echo ""
+echo "3. Distribute ops SSH public key to all target nodes:"
+echo "   sudo -u ops cat /home/ops/.ssh/id_ed25519.pub"
+echo "   # Add this key to ~/.ssh/authorized_keys on each target node"
+echo ""
+echo "4. Switch to ops user and run OS preparation:"
+echo "   sudo -iu ops"
+echo "   cd /workspace/ansible"
+echo "   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass"
+echo ""
 echo "=== Bootstrap finished $(date) ==="
