@@ -1,6 +1,25 @@
 # Cloud-Native Stack Guide
 
-One guide for the whole project. Step 0: prepare the Operation Server.
+An Ansible-driven guide for building a cloud-native stack on enterprise Linux. Start from a single **Operation Server**, prepare it, then use it to prepare every other server and deploy each layer step by step — nothing is deployed from a workstation ad hoc, everything runs from the control node.
+
+## About this repository
+
+| | |
+|---|---|
+| **Purpose** | Reproducible, offline-capable build-out of a cloud-native stack: control node first, then registry, then infrastructure |
+| **Control node** | Operation Server (Step 0) — runs all playbooks over SSH |
+| **Automation** | Ansible (`ansible-core` + `ansible` collections via pip); bootstrap is a single root shell script |
+| **Targets** | Enterprise distros: Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux (latest supported) |
+| **Safety model** | Preflight checks before installs, prompts before overwrites, timestamped backups, per-task logging |
+| **Data layout** | All project files on the Operation Server under `/workspace/projects/<project-name>/` |
+
+Roadmap — each step is skippable where noted and builds on the previous:
+
+| Step | Scope | Status |
+|------|-------|--------|
+| 0 | Operation Server preparation (`ops/bootstrap-op-server.sh`, `ops/ansible/os-prep.yml`) | ✅ Documented below |
+| 1 | Internal Repository / Registry Manager (`ops/ansible/deploy-registry.yml`) | ✅ Documented below; skippable |
+| 2+ | Infrastructure layers (added step by step) | Planned |
 
 ## Prerequisites
 
@@ -36,7 +55,7 @@ Preset a mirror without any prompt (environment, before run):
 PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/
 ```
 
-**Internal repository contract (what bootstrap configures)** (what bootstrap configures)
+**Internal repository contract (what bootstrap configures)**
 
 | Distro family | File written | Content |
 |---------------|--------------|---------|
@@ -51,6 +70,34 @@ Mirror requirements:
 Backups: `/etc/apt/sources.list.bak.<ts>` / `/etc/yum.repos.d.bak.<ts>/`. Revert: remove `cnp-internal.*` file, restore backup if needed.
 
 > Only OS packages use the mirror. PyPI and GitHub are still required and checked; if unavailable bootstrap stops. Fully offline bootstrap (internal PyPI + local repo copy) is not implemented yet.
+
+### Future-run safety (accidental-overwrite protection)
+
+Preflight prints OS, package source, workspace/vault/repo/key state before installing anything. Later steps keep the protection:
+
+- `/workspace/.vault_pass`: prompts before overwrite
+- `/etc/ssh/sshd_config`: timestamped backup + prompt before overwrite
+- Repo clone: skipped if `/workspace/ansible/.git` exists (no clobber)
+- Root SSH key: kept if present
+- Internal mirror: originals backed up before write; revert = delete `cnp-internal.*`
+
+### Workspace (all files live here)
+
+```text
+/workspace/
+├── .vault_pass          # vault password, chmod 600, never committed
+├── ansible/             # this repo clone
+├── projects/            # mandatory: every project's files/data/volumes
+│   ├── harbor/data/
+│   ├── nexus/data/
+│   └── squid/squid-cache/
+├── playbooks/           # local playbooks
+├── inventory/           # inventory files
+├── backups/             # config backups / revert copies
+└── scripts/             # helper scripts
+```
+
+**Path rule (mandatory):** all files, directories, and container volumes for a project live under `/workspace/projects/<project-name>/` — e.g. Nexus data at `/workspace/projects/nexus/data/`, Harbor at `/workspace/projects/harbor/`, Squid cache at `/workspace/projects/squid/squid-cache/`.
 
 ### Download or Clone
 
@@ -113,6 +160,21 @@ cd $REPO_ROOT
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 ```
 
+### What bootstrap does (10 steps)
+
+1. Detect OS (Ubuntu/Debian or RHEL/Rocky/Alma/CentOS/Fedora/Oracle `ol`)
+2. Show + check required repositories and configuration; stop if any unavailable (nothing installed)
+3. Install base packages from checked source
+4. Install Ansible via pip (`--break-system-packages`, PEP 668)
+5. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `root:root`
+6. Generate ed25519 SSH key for `root` (public key shown)
+7. Create `/workspace/.vault_pass` (asks before overwrite)
+8. Harden SSH (asks before overwrite, timestamped backup first)
+9. Clone repo to `/workspace/ansible` if missing
+10. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
+
+Every step: logged, `failed_when: false` pattern in playbooks, config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
+
 ## Step 1: Internal Repository / Registry Manager
 
 Run from the Operation Server against the target server. You may skip this step entirely and use an existing registry or the Internet for later steps.
@@ -155,8 +217,6 @@ ansible-playbook -i inventory.yml -l <registry-host> ops/ansible/deploy-registry
 
 Images are **pinned, never floating `latest` by default** — defaults recommend latest stable at authoring time (`harbor_version=2.13.2`, `nexus_version=3.70.1`); set your own with `-e`. Compose files are templated to `{{ registry_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
 
-**Path rule (mandatory):** all files, directories, and container volumes for a project live under `/workspace/projects/<project-name>/` — e.g. Nexus data at `/workspace/projects/nexus/data/`, Harbor at `/workspace/projects/harbor/`, Squid cache at `/workspace/projects/squid/squid-cache/`. `registry_data_root` defaults to `/workspace/projects`; don't point it elsewhere.
-
 **First install without a registry (chicken-and-egg):** the manager's own images must come from somewhere before any registry exists. Two supported ways:
 
 - **Online (default `registry_image_source=auto`):** target pulls pinned images from Docker Hub directly. Works when the target has Internet (or a Squid/apt proxy path) — no registry needed yet.
@@ -171,47 +231,6 @@ If neither path works (no Internet, no tarball), the playbook logs exactly that 
 - **Squid:** point targets at `http://{{ registry_hostname }}:{{ squid_http_port }}` via `http_proxy`/`https_proxy` or apt proxy settings.
 
 Skip mode prints the `registry_url` / insecure / credential-vault conventions later steps will consume.
-
-## Future-run safety (accidental-overwrite protection)
-
-Preflight prints OS, package source, workspace/vault/repo/key state before installing anything. Later steps keep the protection:
-
-- `/workspace/.vault_pass`: prompts before overwrite
-- `/etc/ssh/sshd_config`: timestamped backup + prompt before overwrite
-- Repo clone: skipped if `/workspace/ansible/.git` exists (no clobber)
-- Root SSH key: kept if present
-- Internal mirror: originals backed up before write; revert = delete `cnp-internal.*`
-
-## Workspace (all files live here)
-
-```text
-/workspace/
-├── .vault_pass          # vault password, chmod 600, never committed
-├── ansible/             # this repo clone
-├── projects/            # mandatory: every project's files/data/volumes
-│   ├── harbor/data/
-│   ├── nexus/data/
-│   └── squid/squid-cache/
-├── playbooks/           # local playbooks
-├── inventory/           # inventory files
-├── backups/             # config backups / revert copies
-└── scripts/             # helper scripts
-```
-
-## What bootstrap does (10 steps)
-
-1. Detect OS (Ubuntu/Debian or RHEL/Rocky/Alma/CentOS/Fedora/Oracle `ol`)
-2. Show + check required repositories and configuration; stop if any unavailable (nothing installed)
-3. Install base packages from checked source
-4. Install Ansible via pip (`--break-system-packages`, PEP 668)
-5. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `root:root`
-6. Generate ed25519 SSH key for `root` (public key shown)
-7. Create `/workspace/.vault_pass` (asks before overwrite)
-8. Harden SSH (asks before overwrite, timestamped backup first)
-9. Clone repo to `/workspace/ansible` if missing
-10. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
-
-Every step: logged, `failed_when: false` pattern in playbooks, config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
 
 ## Configuration
 
