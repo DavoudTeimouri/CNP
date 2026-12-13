@@ -3,7 +3,13 @@
 
 # Time reference
 os_prep_time_manage: true
-os_prep_time_svc: chrony
+# Chrony names differ by family — Debian: pkg+svc `chrony`, config /etc/chrony/chrony.conf
+# (+ /etc/chrony/sources.d/*.sources pools override main file); RedHat: pkg `chrony`,
+# svc `chronyd`, config /etc/chrony.conf. Override via -e if your distro differs.
+os_prep_time_pkg: "{{ 'chrony' }}"
+os_prep_time_svc: "{{ 'chronyd' if ansible_os_family == 'RedHat' else 'chrony' }}"
+os_prep_chrony_conf: "{{ '/etc/chrony.conf' if ansible_os_family == 'RedHat' else '/etc/chrony/chrony.conf' }}"
+os_prep_chrony_sources_dir: "{{ '' if ansible_os_family == 'RedHat' else '/etc/chrony/sources.d' }}"
 os_prep_time_servers:
   - 0.pool.ntp.org
   - 1.pool.ntp.org

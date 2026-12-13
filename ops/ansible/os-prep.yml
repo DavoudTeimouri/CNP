@@ -3,7 +3,7 @@
 #   Operation Server itself (Step 0):  ansible-playbook -i inventory.yml ops/ansible/os-prep.yml
 #   Artifact-repository target (Step 1 role):    ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml
 # Common logic lives in os-prep-common.yml; role wrappers import it, then add role extras.
-# SSH is check-only everywhere (no hardening edits). Chrony keeps distro defaults; only NTP servers change.
+# SSH is check-only everywhere (no hardening edits). Chrony keeps distro defaults; only NTP servers change (family-derived pkg/svc/config paths; see vars/main.yml).
 
 - name: Common OS preparation (all roles)
   ansible.builtin.import_playbook: os-prep-common.yml

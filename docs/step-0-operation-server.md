@@ -160,7 +160,7 @@ All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
 | `os_prep_log_level` | info | debug, info, warn, error |
 | `os_prep_fail_fast` | false | stop on first task failure |
 | `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
-| `os_prep_time_manage` | true | chrony: distro defaults kept, only NTP servers from `os_prep_time_servers` |
+| `os_prep_time_manage` | true | chrony: distro defaults kept; only NTP servers replaced (managed block in main config; Debian `/etc/chrony/sources.d/*.sources` pools backed up + disabled so they do not override) |
 | `os_prep_swap_off` | true | disable swap |
 | `os_prep_ssh_check_only` | true | SSH compatibility check only (no hardening, no edits) |
 
@@ -194,7 +194,7 @@ pip3 install --upgrade 'ansible-core==2.17.4' 'ansible==10.6.0' --break-system-p
 
 ```bash
 # Config backups created by bootstrap:
-ls /etc/apt/sources.list.bak.* 2>/dev/null  # chrony backups: /etc/chrony.conf.cnp.bak.*
+ls /etc/apt/sources.list.bak.* /etc/chrony.conf.cnp.bak.* /etc/chrony/chrony.conf.cnp.bak.* /etc/chrony/sources.d/*.cnp.bak.* 2>/dev/null  # revert chrony: restore the .cnp.bak.* file, then restart chrony (Debian) / chronyd (RedHat)
 ls /etc/yum.repos.d.bak.* 2>/dev/null
 
 # Revert internal-repo config:

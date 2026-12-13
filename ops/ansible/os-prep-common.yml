@@ -27,6 +27,13 @@
         os_prep_is_rhel: "{{ ansible_os_family == 'RedHat' }}"
         os_prep_is_debian: "{{ ansible_os_family == 'Debian' }}"
 
+    - name: Set chrony facts (family-derived names, overridable via -e)
+      ansible.builtin.set_fact:
+        os_prep_time_pkg_effective: "{{ os_prep_time_pkg | default('chrony') }}"
+        os_prep_time_svc_effective: "{{ os_prep_time_svc | default('chronyd' if ansible_os_family == 'RedHat' else 'chrony') }}"
+        os_prep_chrony_conf_effective: "{{ os_prep_chrony_conf | default('/etc/chrony.conf' if ansible_os_family == 'RedHat' else '/etc/chrony/chrony.conf') }}"
+        os_prep_chrony_sources_dir_effective: "{{ os_prep_chrony_sources_dir | default('' if ansible_os_family == 'RedHat' else '/etc/chrony/sources.d') }}"
+
     - name: OS Update - update package cache and upgrade packages (no exclusions)
       ansible.builtin.package:
         name: "*"
@@ -210,7 +217,7 @@
 
     - name: Time reference - install chrony
       ansible.builtin.package:
-        name: "{{ os_prep_time_svc }}"
+        name: "{{ os_prep_time_pkg_effective }}"
         state: present
       when: os_prep_time_manage | bool
       register: chrony_install
@@ -218,12 +225,12 @@
 
     - name: Time reference - read distro chrony defaults
       ansible.builtin.stat:
-        path: /etc/chrony.conf
+        path: "{{ os_prep_chrony_conf_effective }}"
       register: chrony_conf_exists
       when: os_prep_time_manage | bool
 
     - name: Time reference - check for managed NTP block
-      ansible.builtin.shell: grep -q "CNP NTP SERVERS" /etc/chrony.conf
+      ansible.builtin.shell: "grep -q 'CNP NTP SERVERS' {{ os_prep_chrony_conf_effective }}"
       register: chrony_block_present
       changed_when: false
       failed_when: false
@@ -233,8 +240,8 @@
 
     - name: Time reference - backup distro chrony config before NTP edit (first run only)
       ansible.builtin.copy:
-        src: /etc/chrony.conf
-        dest: "/etc/chrony.conf.cnp.bak.{{ ansible_date_time.strftime('%Y%m%d%H%M%S') }}"
+        src: "{{ os_prep_chrony_conf_effective }}"
+        dest: "{{ os_prep_chrony_conf_effective }}.cnp.bak.{{ ansible_date_time.strftime('%Y%m%d%H%M%S') }}"
         remote_src: yes
         mode: "0644"
       when:
@@ -244,23 +251,72 @@
       register: chrony_backup_result
       failed_when: false
 
-    - name: Time reference - remove distro server/pool lines (first run only)
+    - name: Time reference - remove managed NTP block (rebuilt below; handles server-list changes)
+      ansible.builtin.blockinfile:
+        path: "{{ os_prep_chrony_conf_effective }}"
+        marker: "# {mark} CNP NTP SERVERS (managed: os_prep_time_servers)"
+        state: absent
+      when:
+        - os_prep_time_manage | bool
+        - chrony_conf_exists.stat.exists | default(false)
+        - (chrony_block_present.rc | default(1)) == 0
+      register: chrony_block_remove
+      failed_when: false
+      changed_when: (chrony_block_remove.changed | default(false))
+
+    - name: Time reference - remove distro server/pool lines outside managed block
       ansible.builtin.lineinfile:
-        path: /etc/chrony.conf
+        path: "{{ os_prep_chrony_conf_effective }}"
         regexp: '^\s*(server|pool)\s+'
         state: absent
       when:
         - os_prep_time_manage | bool
         - chrony_conf_exists.stat.exists | default(false)
         - os_prep_time_servers | length > 0
-        - (chrony_block_present.rc | default(1)) != 0
       register: chrony_cleanup
       failed_when: false
-      changed_when: (chrony_cleanup.changed | default(false))
+      changed_when: (chrony_cleanup.changed | default(false)) or (chrony_block_remove.changed | default(false))
+
+    - name: Time reference - list distro .sources pool files (Debian-family override main config)
+      ansible.builtin.find:
+        paths: "{{ os_prep_chrony_sources_dir_effective }}"
+        patterns: "*.sources"
+      when:
+        - os_prep_time_manage | bool
+        - (os_prep_chrony_sources_dir_effective | length) > 0
+      register: chrony_sources_files
+      failed_when: false
+
+    - name: Time reference - backup distro .sources files (first run only)
+      ansible.builtin.copy:
+        src: "{{ item.path }}"
+        dest: "{{ item.path }}.cnp.bak.{{ ansible_date_time.strftime('%Y%m%d%H%M%S') }}"
+        remote_src: yes
+        mode: "0644"
+      loop: "{{ chrony_sources_files.files | default([]) }}"
+      when:
+        - os_prep_time_manage | bool
+        - (chrony_sources_files.files | default([]) | length) > 0
+        - (chrony_block_present.rc | default(1)) != 0
+      register: chrony_sources_backup
+      failed_when: false
+
+    - name: Time reference - disable distro .sources pools so managed block wins (Debian-family)
+      ansible.builtin.lineinfile:
+        path: "{{ item.path }}"
+        regexp: '^\s*(server|pool)\s+'
+        state: absent
+      loop: "{{ chrony_sources_files.files | default([]) }}"
+      when:
+        - os_prep_time_manage | bool
+        - (chrony_sources_files.files | default([]) | length) > 0
+      register: chrony_sources_cleanup
+      failed_when: false
+      changed_when: (chrony_sources_cleanup.changed | default(false))
 
     - name: Time reference - write managed NTP servers block (distro defaults kept otherwise)
       ansible.builtin.blockinfile:
-        path: /etc/chrony.conf
+        path: "{{ os_prep_chrony_conf_effective }}"
         marker: "# {mark} CNP NTP SERVERS (managed: os_prep_time_servers)"
         block: |
           {% for srv in os_prep_time_servers %}
@@ -278,12 +334,33 @@
 
     - name: Time reference - enable and start chrony
       ansible.builtin.systemd:
-        name: "{{ os_prep_time_svc }}"
+        name: "{{ os_prep_time_svc_effective }}"
         enabled: yes
         state: started
       when: os_prep_time_manage | bool
       register: chrony_service
       failed_when: false
+
+    - name: Time reference - validate chrony config syntax
+      ansible.builtin.command: "chronyd -p -f {{ os_prep_chrony_conf_effective }}"
+      register: chrony_config_check
+      changed_when: false
+      failed_when: false
+      when: os_prep_time_manage | bool
+
+    - name: Time reference - check sync state (advisory only)
+      ansible.builtin.command: chronyc tracking
+      register: chrony_tracking
+      changed_when: false
+      failed_when: false
+      when: os_prep_time_manage | bool
+
+    - name: LOG - Chrony validation result
+      ansible.builtin.debug:
+        msg: "Chrony config check: {{ 'ok' if (chrony_config_check.rc | default(1)) == 0 else 'FAILED rc=' + ((chrony_config_check.rc | default(1)) | string) + ' ' + (chrony_config_check.stderr | default('') | truncate(200)) }}; sync: {{ (chrony_tracking.stdout | default('unavailable') | truncate(120)) }}"
+      when:
+        - os_prep_time_manage | bool
+        - os_prep_log_level in ['info', 'debug']
 
     - name: LOG - Chrony result
       ansible.builtin.debug:
@@ -294,7 +371,7 @@
       ansible.builtin.fail:
         msg: "Chrony setup failed on {{ inventory_hostname }}"
       when:
-        - (chrony_install.failed | default(false)) or (chrony_config.failed | default(false)) or (chrony_service.failed | default(false))
+        - (chrony_install.failed | default(false)) or (chrony_config.failed | default(false)) or (chrony_service.failed | default(false)) or ((chrony_config_check.rc | default(0)) != 0)
         - os_prep_fail_fast | bool
 
     - name: Disable unnecessary services
@@ -489,6 +566,6 @@
   handlers:
     - name: Restart time service
       ansible.builtin.systemd:
-        name: "{{ os_prep_time_svc }}"
+        name: "{{ os_prep_time_svc_effective }}"
         state: restarted
 
