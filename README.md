@@ -69,10 +69,6 @@ Set repository root:
 export REPO_ROOT=$(pwd)
 ```
 
-### Provision the VM
-
-Provision a VM matching [Requirements](#requirements) above.
-
 ### Run bootstrap
 
 ```bash
