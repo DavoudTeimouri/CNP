@@ -4,12 +4,12 @@
 #   image source, and informational resource recommendations/caps shared by deploy playbooks.
 # Usage: loaded by deploy-artifact-repository.yml and os-prep-artifact-repository.yml.
 # Notes: secrets stay empty here — pass via -e (or vault group_vars/all/vault.yml if enabled).
-#   Manager-specific knobs live in harbor.yml, nexus.yml, and squid.yml.
+#   Manager-specific knobs live in harbor.yml and nexus.yml.
 # -- Block: Artifact repository (Step 1) --
 # Description: common manager knobs + resource recommendations/caps + offline tarball vars.
 #   Empty cap = unlimited (no deploy.resources rendered). See step-1 doc Resource recommendations.
 # Artifact Repository Manager (Step 1) — deploy-artifact-repository.yml
-# artifact_manager: prompt|harbor|nexus|squid|skip  (prompt default; preset to skip asking)
+# artifact_manager: prompt|harbor|nexus|skip  (prompt default; preset to skip asking)
 artifact_manager: "prompt"
 artifact_hostname: "artifacts.example.com"
 artifact_http_port: 80
@@ -18,7 +18,7 @@ artifact_data_root: "/workspace/projects"   # mandatory: all project data under 
 artifact_config_overwrite: "prompt"
 artifact_admin_user: "admin"
 artifact_admin_password: ""   # via -e (or vault if enabled); never commit a real value
-artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus/Squid
+artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus
 artifact_min_free_gb: 100      # recommendation only (printed, never enforced)
 artifact_upstreams:            # taught in post-deploy guide; grows during project
   - name: dockerhub

@@ -166,7 +166,7 @@ Every step: logged, `failed_when: false` pattern in playbooks, config overwrite 
 ## Configuration
 <!-- Section: Configuration -->
 
-Baseline variables live in `ops/ansible/vars/common.yml` (split by scope: `common/runtime/artifact/harbor/nexus/squid.yml`). Override via `-e` or inventory.
+Baseline variables live in `ops/ansible/vars/common.yml` (split by scope: `common/runtime/artifact/harbor/nexus.yml`). Override via `-e` or inventory.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

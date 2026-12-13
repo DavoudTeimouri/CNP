@@ -1,7 +1,7 @@
 ---
 # Artifact Repository Manager — Deploy (Step 1).
 # Description: Deploys ONE manager on its prepared target host via Docker Compose: Harbor
-#   (recommended), Nexus, Squid proxy package, or skip (installs nothing, logs conventions).
+#   (recommended), Nexus, or skip (installs nothing, logs conventions).
 #   Online pulls user-chosen-version images, or offline `docker/podman load` from a tarball
 #   exported on a connected machine (first install before any registry exists).
 # Usage (from Operation Server, always scope with -l <host>|<group>):
@@ -19,7 +19,6 @@
     - vars/artifact.yml
     - vars/harbor.yml
     - vars/nexus.yml
-    - vars/squid.yml
   vars:
     artifact_manager_choice: "{{ artifact_manager | default('prompt') }}"
 
@@ -32,12 +31,12 @@
 
   tasks:
     # ----- Block: Choice + versions -----
-    # Description: prompt manager (Harbor/Nexus/Squid/Skip) and versions (Enter = latest),
+    # Description: prompt manager (Harbor/Nexus/Skip) and versions (Enter = latest),
     #   or preset via -e. Resolves *_effective facts; invalid manager fails fast below.
     #   Version prompts fire whenever the var is still 'latest' (even with preset manager).
     - name: Artifact - prompt user to choose manager
       ansible.builtin.pause:
-        prompt: "Artifact manager: [1] Harbor [2] Nexus [3] Squid proxy only [4] Skip (use existing/internet) [1]: "
+        prompt: "Artifact manager: [1] Harbor [2] Nexus [3] Skip (use existing/internet) [1]: "
       when: artifact_manager_choice == 'prompt'
       register: artifact_choice_prompt
 
@@ -61,8 +60,8 @@
     - name: Artifact - resolve choice
       ansible.builtin.set_fact:
         artifact_manager_effective: >-
-          {{ {'1': 'harbor', '2': 'nexus', '3': 'squid', '4': 'skip', '': 'harbor',
-               'harbor': 'harbor', 'nexus': 'nexus', 'squid': 'squid', 'skip': 'skip'}
+          {{ {'1': 'harbor', '2': 'nexus', '3': 'skip', '': 'harbor',
+               'harbor': 'harbor', 'nexus': 'nexus', 'skip': 'skip'}
              [(artifact_choice_prompt.user_input | default('1') | string | lower) if artifact_manager_choice == 'prompt' else artifact_manager_choice | lower] | default('invalid') }}
 
     - name: Artifact - resolve compose dir
@@ -111,7 +110,6 @@
           hostname={{ artifact_hostname }}; ports http={{ artifact_http_port }} https={{ artifact_https_port }};
           data_root={{ artifact_data_root }}; recommended_free_gb={{ artifact_min_free_gb }} (recommendation only);
           harbor_version={{ harbor_version_effective }}; nexus_version={{ nexus_version_effective }};
-          squid_http_port={{ squid_http_port }} squid_cache_gb={{ squid_cache_gb }};
           config_overwrite={{ artifact_config_overwrite }};
           resources_recommended=cpu{{ artifact_recommended_cpu | default('4') }}/mem{{ artifact_recommended_mem_gb | default(8) }}GB
           (Harbor vendor: 4CPU/8GB/160GB disc; Nexus Sonatype XS: 4vCPU/16GB, heap+direct<=2/3 RAM);
@@ -129,7 +127,7 @@
           artifact_url=https://{{ artifact_hostname }} (or your existing artifact repository),
           artifact_insecure={{ 'false' if artifact_tls_cert | length > 0 else 'true' }},
           credentials via -e/vault-if-enabled (artifact_admin_user={{ artifact_admin_user }}).
-          Nothing installed. Re-run with -e artifact_manager=harbor|nexus|squid to deploy.
+          Nothing installed. Re-run with -e artifact_manager=harbor|nexus to deploy.
       when: artifact_manager_effective == 'skip'
 
     - name: Artifact - end play when skipped
@@ -138,8 +136,8 @@
 
     - name: Artifact - fail fast on invalid choice
       ansible.builtin.fail:
-        msg: "Unknown artifact_manager '{{ artifact_manager_effective }}'. Use harbor|nexus|squid|skip."
-      when: artifact_manager_effective not in ['harbor', 'nexus', 'squid', 'skip']
+        msg: "Unknown artifact_manager '{{ artifact_manager_effective }}'. Use harbor|nexus|skip."
+      when: artifact_manager_effective not in ['harbor', 'nexus', 'skip']
       register: artifact_choice_result
 
     - name: LOG - Artifact choice result
@@ -227,10 +225,7 @@
         - "{{ artifact_data_root }}/harbor/config/proxy"
         - "{{ artifact_data_root }}/nexus/data"
         - "{{ artifact_data_root }}/nexus/logs"
-        - "{{ artifact_data_root }}/squid/squid-cache"
-        - "{{ artifact_data_root }}/squid/logs"
-        - "{{ artifact_data_root }}/squid/tls"
-      when: artifact_manager_effective in ['harbor', 'nexus', 'squid']
+      when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_dirs_result
       changed_when: (artifact_dirs_result.changed | default(false))
 
@@ -238,14 +233,14 @@
       ansible.builtin.debug:
         msg: "Artifact directories: {{ 'changed' if (artifact_dirs_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (artifact_dirs_result.failed | default(false)) else '' }}"
       when:
-        - artifact_manager_effective in ['harbor', 'nexus', 'squid']
+        - artifact_manager_effective in ['harbor', 'nexus']
         - os_prep_log_level in ['info', 'debug']
 
     - name: Artifact - stat compose/config files
       ansible.builtin.stat:
         path: "{{ artifact_compose_dir }}/{{ item }}"
-      loop: "{{ ['docker-compose.yml'] if artifact_manager_effective in ['harbor', 'nexus'] else ['squid.conf'] }}"
-      when: artifact_manager_effective in ['harbor', 'nexus', 'squid']
+      loop: "{{ ['docker-compose.yml'] }}"
+      when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_conf_exists
 
     - name: Artifact - prompt before overwrite
@@ -253,7 +248,7 @@
         prompt: "Config {{ artifact_compose_dir }}/{{ item.item | default('docker-compose.yml') | basename }} already exists. Overwrite? (yes/no): "
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
-        - artifact_manager_effective in ['harbor', 'nexus', 'squid']
+        - artifact_manager_effective in ['harbor', 'nexus']
         - item.stat.exists | default(false)
         - artifact_config_overwrite == 'prompt'
       register: artifact_conf_prompt
@@ -263,7 +258,7 @@
         artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item | default('docker-compose.yml')) | basename: 'yes' }) }}"
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
-        - artifact_manager_effective in ['harbor', 'nexus', 'squid']
+        - artifact_manager_effective in ['harbor', 'nexus']
         - not (item.stat.exists | default(false))
         - artifact_config_overwrite not in ['yes', 'no']
 
@@ -272,7 +267,7 @@
         artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item | default('docker-compose.yml')) | basename: artifact_config_overwrite }) }}"
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
-        - artifact_manager_effective in ['harbor', 'nexus', 'squid']
+        - artifact_manager_effective in ['harbor', 'nexus']
         - item.stat.exists | default(false)
         - artifact_config_overwrite in ['yes', 'no']
 
@@ -281,7 +276,7 @@
         artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ ((item.item.item if item.item is mapping else item.item) | default('docker-compose.yml')) | basename: (item.user_input | default('no') | lower) }) }}"
       loop: "{{ artifact_conf_prompt.results | default([]) }}"
       when:
-        - artifact_manager_effective in ['harbor', 'nexus', 'squid']
+        - artifact_manager_effective in ['harbor', 'nexus']
         - artifact_config_overwrite == 'prompt'
 
     # ----- Offline images (first install without an artifact repository yet) -----
@@ -442,62 +437,6 @@
         - artifact_manager_effective == 'nexus'
         - os_prep_log_level in ['info', 'debug']
 
-    # ----- Squid -----
-    # ----- Block: Squid deploy -----
-    # Description: OS package squid (no container image), render squid.conf (overwrite-gated;
-    #   HTTPS port only when TLS cert set), enable+restart service (distro unit name via var).
-    - name: Squid - install package
-      ansible.builtin.package:
-        name: squid
-        state: present
-      when: artifact_manager_effective == 'squid'
-      register: squid_pkg_result
-      changed_when: squid_pkg_result.changed | default(false)
-
-    - name: LOG - Squid package result
-      ansible.builtin.debug:
-        msg: "Squid package: {{ 'changed' if (squid_pkg_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (squid_pkg_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective == 'squid'
-        - os_prep_log_level in ['info', 'debug']
-
-    - name: Squid - render squid.conf
-      ansible.builtin.template:
-        src: artifact-repository/squid/squid.conf.j2
-        dest: "{{ artifact_compose_dir }}/squid.conf"
-        owner: root
-        group: root
-        mode: "0644"
-      when:
-        - artifact_manager_effective == 'squid'
-        - artifact_conf_overwrites['squid.conf'] | default('yes') == 'yes'
-      register: squid_conf_result
-      changed_when: squid_conf_result.changed | default(false)
-
-    - name: LOG - Squid config result
-      ansible.builtin.debug:
-        msg: "Squid config: {{ 'changed' if (squid_conf_result.changed | default(false)) else 'ok/skipped' }}{ ' - FAILED' if (squid_conf_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective == 'squid'
-        - os_prep_log_level in ['info', 'debug']
-
-    - name: Squid - enable and start service
-      ansible.builtin.systemd:
-        name: "{{ squid_service_name | default('squid') }}"
-        state: restarted
-        enabled: yes
-        daemon_reload: yes
-      when: artifact_manager_effective == 'squid'
-      register: squid_svc_result
-      changed_when: (squid_svc_result.changed | default(false))
-
-    - name: LOG - Squid service result
-      ansible.builtin.debug:
-        msg: "Squid service: {{ 'changed' if (squid_svc_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (squid_svc_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective == 'squid'
-        - os_prep_log_level in ['info', 'debug']
-
     # ----- Verify + teach -----
     # ----- Block: Verify + teach -----
     # Description: wait for HTTP port (Harbor 80/443 per vars, Nexus 8081), log ready/not-ready,
@@ -537,14 +476,6 @@
           2) Enable anonymous pull if needed. 3) Push: docker login {{ artifact_hostname }}:{{ nexus_docker_hosted_port }}; docker push {{ artifact_hostname }}:{{ nexus_docker_hosted_port }}/<repo>/IMAGE:TAG.
           4) Later steps use artifact_url=http://{{ artifact_hostname }}:{{ nexus_docker_hosted_port }}, artifact_insecure=true.
       when: artifact_manager_effective == 'nexus'
-
-    - name: LOG - How to use this proxy (Squid)
-      ansible.builtin.debug:
-        msg: >-
-          Squid proxy at {{ artifact_hostname }}:{{ squid_http_port }}.
-          On targets: export http_proxy=http://{{ artifact_hostname }}:{{ squid_http_port }} https_proxy=http://{{ artifact_hostname }}:{{ squid_http_port }}
-          For apt: Acquire::http::Proxy "http://{{ artifact_hostname }}:{{ squid_http_port }}";
-      when: artifact_manager_effective == 'squid'
 
     - name: LOG - Playbook end
       ansible.builtin.debug:

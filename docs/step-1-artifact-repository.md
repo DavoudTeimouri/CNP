@@ -13,15 +13,15 @@ Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 |--------|---------|-------|
 | 1 (default) | **Harbor** | Recommended: OCI registry, proxy-cache replication, RBAC, vulnerability scanning |
 | 2 | Nexus Repository | Multi-format (Docker, Maven, npm, PyPI, apt, Helm); heavier |
-| 3 | Squid proxy only | Egress cache for offline targets; no artifact repository |
-| 4 | Skip | Installs nothing; later steps use your existing artifact-repository/Internet |
+| 3 | Skip | Installs nothing; later steps use your existing artifact-repository/Internet |
 
-All customization variables are printed at play start. Override with `-e` or the split files in `ops/ansible/vars/` (`artifact.yml` common, `harbor.yml`/`nexus.yml`/`squid.yml` per manager) — full candidate set:
+> **Proxy-only need?** If all you need is an egress cache/proxy (not an artifact repository), install Squid yourself as a simple OS-package proxy (`apt/dnf install squid`, enable service, point clients' `http_proxy`/`https_proxy` at it). This repo does not deploy Squid — Harbor/Nexus above are the supported artifact managers.
+
+All customization variables are printed at play start. Override with `-e` or the split files in `ops/ansible/vars/` (`artifact.yml` common, `harbor.yml`/`nexus.yml` per manager) — full candidate set:
 
 - **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_admin_user`/`artifact_admin_password` (via `-e`/vault-if-enabled), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
 - **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, `harbor_jobservice_workers`, `harbor_core_cpu_limit`/`harbor_core_mem_limit`, quotas/scan policy vars
 - **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory` (Sonatype: `-Xms`=`-Xmx`, heap+direct ≤ ⅔ host RAM), `nexus_cpu_limit`/`nexus_mem_limit`/`nexus_nofile_limit`, `nexus_extra_opts`/`nexus_extra_ports`, docker ports (`nexus_anonymous_pull`/`nexus_blobstore_dir`/`nexus_allow_http` are Nexus UI/API settings, not vars)
-- **Squid:** `squid_http_port`/`squid_https_port`, `squid_cache_gb`/`squid_cache_mem_mb`, `squid_max_object_size`/`squid_min_object_size`, `squid_cache_l1`/`squid_cache_l2`, `squid_dns_servers`, `squid_forwarded_for`/`squid_via`, `squid_acls`, `squid_http_access_rules`, refresh patterns
 
 ## Prepare target OS
 <!-- Section: Prepare target OS -->
@@ -46,7 +46,7 @@ Informational only — printed at deploy start, never enforced (same model as di
 |---------|------------------|-------------|-------|
 | Harbor | 2 CPU / 4 GB RAM / 40 GB disk | **4 CPU / 8 GB RAM / 160 GB disk** | Official Harbor prerequisites. Disk grows with images; `artifact_min_free_gb` (default 100 GB) is our printed recommendation. |
 | Nexus | 8 GB RAM host (4 GB heap + 2 GB direct) | **XS profile: 4 vCPU / 16 GB RAM per node** | Sonatype: allocate ≤ ⅔ host RAM to Nexus (heap + direct ≤ ⅔); `-Xms` must equal `-Xmx`. Our defaults (`4g`/`4g`/`2g`) fit the 8 GB profile — scale all three together for 16 GB+ hosts (e.g. `8g`/`8g`/`4g`). |
-| Squid | any (OS package) | 1 CPU / `squid_cache_mem_mb` RAM + `squid_cache_gb` disk | Cache size is the disk knob; no container limits apply. |
+| (proxy only) | — | — | Squid is not deployed by this repo; see Choose a manager note. |
 
 **Compose caps (opt-in, empty = unlimited):** `harbor_core_cpu_limit`/`harbor_core_mem_limit` render `deploy.resources.limits` (+ 512M reservation) on Harbor `core` only — other Harbor services stay uncapped by default. `nexus_cpu_limit`/`nexus_mem_limit` render limits (+ 4G reservation) on the Nexus service; container memory limit must exceed heap+direct or the JVM is OOM-killed. `harbor_jobservice_workers` (default `10`, valid 1–100) sets Harbor's jobservice worker pool via `WORKER_POOL_SIZE`.
 
@@ -66,10 +66,9 @@ On the **artifact-repository target host** (not the Operation Server), everythin
 └── images/                 # offline tarballs (optional)
 
 # Nexus: /workspace/projects/nexus/{docker-compose.yml,data/,logs/,images/}
-# Squid:  /workspace/projects/squid/{squid.conf,squid-cache/,logs/}
 ```
 
-Container mounts (Harbor example — same pattern for Nexus/Squid):
+Container mounts (Harbor example — Nexus follows the same pattern):
 
 | Host path (`/workspace/projects/<manager>/…`) | Container path | Mode |
 |---|---|---|
@@ -82,7 +81,6 @@ Container mounts (Harbor example — same pattern for Nexus/Squid):
 | `config/registry/`, `config/proxy/` | `/etc/registry/`, `/etc/nginx/` | ro |
 | Nexus `data/` | `/nexus-data` | **rw** |
 | Nexus `logs/` | `/nexus-data/log` | **rw** |
-| Squid `squid-cache/`, `logs/` | cache dir / log files | **rw** (host paths in `squid.conf`) |
 
 Rule: mounts containers must **write** to (data, core config, job logs, container logs, caches) are `rw`; only static shipped config (`config/registry`, `config/proxy`) stays `ro`.
 
@@ -108,22 +106,20 @@ Images are **user-chosen versions — default `latest`, never forced**. Playbook
 |---------|----------|---------|--------------------------|
 | Harbor | `harbor_version` | `latest` | `latest`, `2.13.2`, `2.13.1`, `2.12.x`, `2.11.x` |
 | Nexus | `nexus_version` | `latest` | `latest`, `3.70.1`, `3.69.x`, `3.68.x` |
-| Squid | OS package | distro | distro repo version (no pin) |
 
 Update this table whenever defaults or tested pins change. `latest` floats — pin explicitly for reproducible deploys.
 
 **First install without an artifact repository (chicken-and-egg):** the manager's own images must come from somewhere before any registry exists. Two supported ways:
 
-- **Online (default `artifact_image_source=auto`):** target pulls user-chosen-version images (`latest` by default) from Docker Hub directly. Works when the target has Internet (or a Squid/apt proxy path) — no registry needed yet.
+- **Online (default `artifact_image_source=auto`):** target pulls user-chosen-version images (`latest` by default) from Docker Hub directly. Works when the target has Internet (or an apt/proxy path) — no registry needed yet.
 - **Offline tarball:** on any connected machine, export once: `docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'goharbor|sonatype') -o harbor-2.13.2.tar` (adjust name/version), copy the tar to the controller, then replay with `-e artifact_image_source=offline` (tar under `{{ artifact_data_root }}/<manager>/images/` or set `artifact_offline_dir`/`artifact_offline_tar`). Playbook `docker load`s it and renders `pull_policy: never`, so Compose never touches the network.
 
-If neither path works (no Internet, no tarball), the playbook logs exactly that and installs nothing usable — fix connectivity or supply the tar, then re-run. Squid choice needs no images (OS package), so it works offline from existing OS media/mirror.
+If neither path works (no Internet, no tarball), the playbook logs exactly that and installs nothing usable — fix connectivity or supply the tar, then re-run.
 
 ## Use it
 <!-- Section: Use it -->
 
 - **Harbor:** login at `https://{{ artifact_hostname }}`, create a project, add proxy-cache replication rules for upstreams in `artifact_upstreams` (Docker Hub, Quay by default; list grows during the project), then `docker login`, tag, and push images.
 - **Nexus:** initial admin password in `{{ artifact_data_root }}/nexus/data/admin.password`; create docker hosted/proxy repositories for each upstream, then push/pull via the configured ports.
-- **Squid:** point targets at `http://{{ artifact_hostname }}:{{ squid_http_port }}` via `http_proxy`/`https_proxy` or apt proxy settings.
 
 Skip mode prints the `artifact_url` / insecure / credential conventions later steps will consume.
