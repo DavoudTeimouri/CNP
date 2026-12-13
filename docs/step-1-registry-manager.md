@@ -13,7 +13,12 @@ Playbook asks (preset to skip asking with `-e registry_manager=...`):
 | 3 | Squid proxy only | Egress cache for offline targets; no registry |
 | 4 | Skip | Installs nothing; later steps use your existing registry/Internet |
 
-All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml`: `registry_hostname`, ports, `registry_data_root`, `registry_min_free_gb`, `harbor_version`, `nexus_version`, `squid_http_port`, `squid_cache_gb`, `registry_config_overwrite`, `registry_upstreams`, `registry_image_source`, `registry_offline_dir`/`registry_offline_tar`, TLS cert/key paths, admin credentials (vault only).
+All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml` — full candidate set:
+
+- **Common:** `registry_hostname`, `registry_http_port`/`registry_https_port`, `registry_data_root` (`/workspace/projects`), `registry_min_free_gb`, `registry_config_overwrite`, `registry_tls_cert`/`registry_tls_key`, `registry_admin_user`/`registry_admin_password` (vault), `registry_upstreams`, `registry_image_source`, `registry_offline_dir`/`registry_offline_tar`
+- **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password vault), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, quotas/scan policy vars
+- **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory`, `nexus_extra_opts`/`nexus_extra_ports`, `nexus_anonymous_pull`, `nexus_blobstore_dir`, `nexus_allow_http`, docker ports
+- **Squid:** `squid_http_port`/`squid_https_port`, `squid_cache_gb`/`squid_cache_mem_mb`, `squid_max_object_size`/`squid_min_object_size`, `squid_cache_l1`/`squid_cache_l2`, `squid_dns_servers`, `squid_forwarded_for`/`squid_via`, `squid_acls`, `squid_http_access_rules`, refresh patterns
 
 ## Prepare target OS
 
@@ -47,14 +52,19 @@ Container mounts (Harbor example — same pattern for Nexus/Squid):
 
 | Host path (`/workspace/projects/<manager>/…`) | Container path | Mode |
 |---|---|---|
-| `data/registry` | `/storage` (registry, registryctl) | rw |
-| `data/database` | `/var/lib/postgresql/data` | rw, `:z` |
-| `data/redis` | `/data` | rw, `:z` |
-| `data/core` | `/config/` | ro |
-| `data/jobservice` | `/var/log/jobs/` | ro |
-| `logs/` | `/var/log/` (+ `/var/log/docker/`, `/var/log/nginx`) | ro |
+| `data/registry` | `/storage` (registry, registryctl) | **rw** |
+| `data/database` | `/var/lib/postgresql/data` | **rw**, `:z` |
+| `data/redis` | `/data` | **rw**, `:z` |
+| `data/core` | `/config/` | **rw** |
+| `data/jobservice` (+ `data/`) | `/var/log/jobs/` | **rw** |
+| `logs/` | `/var/log/` (+ `/var/log/docker/`, `/var/log/nginx`) | **rw** |
 | `config/registry/`, `config/proxy/` | `/etc/registry/`, `/etc/nginx/` | ro |
-| Nexus `data/` | `/nexus-data` | rw |
+| `common/config/` (proxy) | `/etc/nginx/` | **rw** |
+| Nexus `data/` | `/nexus-data` | **rw** |
+| Nexus `logs/` | `/nexus-data/log` | **rw** |
+| Squid `squid-cache/`, `logs/` | cache dir / log files | **rw** (host paths in `squid.conf`) |
+
+Rule: mounts containers must **write** to (data, core config, job logs, container logs, caches) are `rw`; only static shipped config (`config/registry`, `config/proxy`) stays `ro`.
 
 ## Deploy
 

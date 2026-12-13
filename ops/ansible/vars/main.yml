@@ -108,13 +108,73 @@ harbor_db_password: ""       # vault only
 harbor_redis_password: "" # vault only
 harbor_enable_clair: true
 harbor_unsupported_ua: "docker-client"
+# Advanced Harbor
+harbor_auth_mode: "database_auth"        # database_auth|ldap_auth|oidc_auth
+harbor_ldap_url: ""
+harbor_ldap_search_base: ""
+harbor_ldap_search_user: ""
+harbor_ldap_filter: "(objectClass=person)"
+harbor_ldap_timeout: 5
+harbor_csrf_key: ""          # empty = fall back to db password secret
+harbor_smtp_host: ""
+harbor_smtp_port: 25
+harbor_smtp_from: ""
+harbor_smtp_username: ""
+harbor_smtp_password: ""     # vault only
+harbor_smtp_ssl: false
+harbor_smtp_identity: ""
+harbor_token_expiration: 30  # minutes
+harbor_log_max_size: "10m"
+harbor_log_max_file: "3"
+harbor_redis_maxmemory: "0"  # 0 = no limit; e.g. "512mb"
+harbor_project_creation_restriction: "everyone"  # everyone|adminonly
+harbor_self_registration: true
+harbor_clair_db_host: ""
+harbor_clair_db_port: 5432
+harbor_clair_db_username: "postgres"
+harbor_clair_db_database: "clair"
+harbor_vuln_scan_policy: "scan-on-push"
+harbor_quota_default_limit_gb: 0  # 0 = unlimited per project/repo (set in UI/API too)
 
 # Nexus (pinned; override with -e nexus_version=<x.y.z>)
 nexus_version: "3.70.1"
 nexus_docker_hosted_port: 5000
 nexus_docker_proxy_port: 5001
+# Advanced Nexus
+nexus_heap_min: "2703m"
+nexus_heap_max: "2703m"
+nexus_direct_memory: "2703m"
+nexus_extra_opts: ""
+nexus_extra_ports: []        # additional host ports to publish 1:1
+nexus_anonymous_pull: true   # allow anonymous pull (set false in prod)
+nexus_blobstore_dir: ""      # empty = default under data/blobs
+nexus_allow_http: true       # insecure docker hosted/proxy (prod: false + TLS)
 
 # Squid proxy (package version from OS repos; no pinned container image)
 squid_http_port: 3128
+squid_https_port: 3130
 squid_cache_gb: 10
+squid_cache_mem_mb: 256
+squid_max_object_size: "512 MB"
+squid_min_object_size: "0 KB"
+squid_cache_l1: 16
+squid_cache_l2: 256
+squid_dns_servers: ["1.1.1.1", "8.8.8.8"]
+squid_forwarded_for: false
+squid_via: false
+squid_visible_hostname: "squid-proxy"
+squid_refresh_ftp: "1440 20% 10080"
+squid_refresh_default: ". 4320 20% 43200"
+squid_acls:
+  - name: localnet
+    type: src
+    value: "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+  - name: safe_ports
+    type: port
+    value: "80 443 3128"
+  - name: ssl_ports
+    type: port
+    value: "443"
+squid_http_access_rules:
+  - "allow localnet"
 

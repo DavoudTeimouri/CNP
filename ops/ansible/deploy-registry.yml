@@ -212,8 +212,13 @@
         - "{{ registry_compose_dir }}"
         - "{{ registry_data_root }}/harbor/data"
         - "{{ registry_data_root }}/harbor/logs"
+        - "{{ registry_data_root }}/harbor/config/registry"
+        - "{{ registry_data_root }}/harbor/config/proxy"
         - "{{ registry_data_root }}/nexus/data"
-        - "{{ registry_data_root }}/squid-cache"
+        - "{{ registry_data_root }}/nexus/logs"
+        - "{{ registry_data_root }}/squid/squid-cache"
+        - "{{ registry_data_root }}/squid/logs"
+        - "{{ registry_data_root }}/squid/tls"
       when: registry_manager_effective in ['harbor', 'nexus', 'squid']
       register: registry_dirs_result
       failed_when: false
