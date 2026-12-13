@@ -27,7 +27,7 @@ Set repository root:
 export REPO_ROOT=$(pwd)
 ```
 
-### Step 0: Prepare the Operation Server
+## Step 0: Prepare the Operation Server
 
 The operation server is the control node. It runs Ansible playbooks for all target servers.
 
@@ -47,7 +47,7 @@ sudo su -
 bash ops/bootstrap-op-server.sh  # checks required repos first, stops if unavailable
 
 # Replace the generated vault password with your own
-echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
+read -rsp "Vault password: " VAULT_PW && echo && umask 077 && printf %s "$VAULT_PW" > /workspace/.vault_pass && unset VAULT_PW
 chmod 600 /workspace/.vault_pass
 
 # Run OS preparation (still as root):
@@ -55,7 +55,7 @@ cd $REPO_ROOT/ops/ansible
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 ```
 
-### Inventory
+## Inventory
 
 Create `inventory.yml` at repo root with your target hosts:
 
@@ -71,7 +71,7 @@ all:
     # target servers — add as you prepare them
 ```
 
-### Vault
+## Vault
 
 Credentials stored in `group_vars/all/vault.yml` encrypted via ansible-vault. Vault password at `/workspace/.vault_pass` (chmod 600, never committed).
 
@@ -263,7 +263,7 @@ ansible -i inventory.yml all -m ping --vault-password-file /workspace/.vault_pas
 
 ```bash
 ls -l /workspace/.vault_pass   # must be 600, owned by root
-echo 'YOUR_PASSWORD' > /workspace/.vault_pass
+read -rsp "Vault password: " VAULT_PW && echo && umask 077 && printf %s "$VAULT_PW" > /workspace/.vault_pass && unset VAULT_PW
 chmod 600 /workspace/.vault_pass
 ```
 
