@@ -68,6 +68,77 @@ All commands run **from the Operation Server** (`/workspace/ansible`) as root or
 
 Shared building blocks (not run directly): `ops/ansible/os-prep-common.yml` (imported by every wrapper), `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`), `lib/ansible/logging.yml` (`vars_files`).
 
+## Inventory and host roles
+
+Inventory (`inventory.yml` at repo root, cloned to `/workspace/ansible/inventory.yml` on the Operation Server) is the only place that answers two questions: **which hosts exist** and **what role each host plays**. Playbooks never guess these — they run `hosts: all` and you scope with `-l`, and role wrappers hardcode `role_name` per play.
+
+### Add a host
+
+1. Add the host under the group for its role (see table below). Set `ansible_host` to its IP/DNS, `ansible_user` to `root` or a sudoer user.
+2. If using a sudoer (non-root) user, no extra setting is needed beyond `ansible_user`: every playbook sets `become: yes`, so passwordless (or prompted) sudo escalation is the only requirement. Key/password auth itself stays your responsibility.
+3. Distribute the Operation Server root key (`/root/.ssh/id_ed25519.pub`, printed by bootstrap) into that user's `~/.ssh/authorized_keys` — or for `root`, `/root/.ssh/authorized_keys`.
+4. Verify reachability before any playbook run:
+
+```bash
+ansible -i inventory.yml all -m ping
+ansible -i inventory.yml '<host>' -m setup -a 'filter=ansible_os_family'
+```
+
+### Groups = roles
+
+| Inventory group | Host role | Wrapper playbook | Role name | Data on that host |
+|-----------------|-----------|------------------|-----------|-------------------|
+| `operation_server` | Operation Server (control node, Step 0) | `ops/ansible/os-prep.yml` (common only) | *(none — common prep)* | `/workspace/ansible/` (guide + playbooks only) |
+| `artifact_repository` | Artifact Repository Manager target (Step 1) | `ops/ansible/os-prep-artifact-repository.yml`, then `deploy-artifact-repository.yml` | `artifact-repository` | `/workspace/projects/<manager>/` |
+
+Roles are not arbitrary labels. A role is defined by three aligned artifacts — all must agree:
+
+1. **Wrapper** `ops/ansible/os-prep-<role>.yml` — imports `os-prep-common.yml` first, then adds role extras; sets `role_name: <role>`.
+2. **Vars** in `ops/ansible/vars/main.yml` — `os_prep_role_packages[<role>]` and `os_prep_role_services_enable[<role>]` (both keyed by the exact `role_name`).
+3. **Sysctl** `ops/ansible/sysctl/<role>.yml` — loaded only by that role's wrapper; common prep applies no sysctl.
+
+Container runtime is **not** a role: `os-prep-container-runtime.yml` is infrastructure imported by role wrappers (common → runtime → role), so an artifact-repository host is still role `artifact-repository` even though it runs Docker/Podman.
+
+### Run by host or role
+
+```bash
+# One host by inventory name
+ansible-playbook -i inventory.yml -l art-01 ops/ansible/os-prep-artifact-repository.yml
+
+# Whole role group (every host in that group)
+ansible-playbook -i inventory.yml -l artifact_repository ops/ansible/os-prep-artifact-repository.yml
+
+# Deploy scoped to one host (manager prompt, or preset manager/version)
+ansible-playbook -i inventory.yml -l art-01 ops/ansible/deploy-artifact-repository.yml
+ansible-playbook -i inventory.yml -l art-01 ops/ansible/deploy-artifact-repository.yml \
+  -e artifact_manager=harbor -e harbor_version=latest \
+  -e artifact_admin_password=... -e harbor_db_password=...
+
+# Ad-hoc role onboarding without a wrapper (generic path via new-host-setup.yml)
+ansible-playbook -i inventory.yml -l '<host>' ops/ansible/os-prep.yml \
+  -e os_prep_new_host_setup=true -e os_prep_new_host_role=artifact-repository
+```
+
+Never use `-l` with a pattern that also matches the Operation Server for target-host playbooks — `operation_server` uses `ansible_connection: local`, so an unscoped run would prepare the control node itself.
+
+### Example `inventory.yml`
+
+```yaml
+all:
+  children:
+    operation_server:
+      hosts:
+        op-server:
+          ansible_host: 127.0.0.1
+          ansible_connection: local
+    artifact_repository:
+      vars:
+        ansible_user: root          # or a sudoer user (playbooks set become: yes)
+      hosts:
+        art-01:
+          ansible_host: 10.0.0.30
+```
+
 ## Supported operating systems
 
 Any Debian-family (`apt`) or RedHat-family (`dnf`) release — code branches only on `ansible_os_family`. Full list, current majors, and known exclusions:
