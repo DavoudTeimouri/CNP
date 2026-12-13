@@ -4,8 +4,8 @@
 #   optional OS/kernel updates, base + role packages/services, chrony NTP-only edit, service
 #   disables, SELinux disable (RedHat), swap off, SSH compatibility report (read-only).
 #   Applies NO sysctl — each role owns sysctl/<role>.yml via its wrapper.
-# Usage: do NOT run standalone on targets directly; role wrappers import it (common first).
-#   Direct run is only for the Operation Server itself: os-prep.yml imports this file.
+# Usage: Operation Server itself (Step 0): run this file directly. Target hosts: role wrappers
+#   import it (common first), then add role extras — do not run common alone for role prep.
 # Notes: hosts: all by design — scope every run with -l <host>|<group>. Every task registers
 #   its result and logs it; os_prep_fail_fast stops on first failure when true.
 - name: Common Operating System Preparation (all roles)

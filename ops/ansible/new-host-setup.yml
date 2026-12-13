@@ -4,7 +4,7 @@
 #   os_prep_new_host_setup=true: installs os_prep_role_packages[<role>], enables
 #   os_prep_role_services_enable[<role>], loads + applies sysctl/<role>.yml.
 # Usage (from Operation Server, always scope with -l <host>|<group>):
-#   ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep.yml \
+#   ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-common.yml \
 #     -e os_prep_new_host_setup=true -e os_prep_new_host_role=<role>
 # Notes: Prefer a dedicated os-prep-<role>.yml wrapper for real roles (explicit order).
 #   This generic path exists for ad-hoc/future roles without a wrapper yet.

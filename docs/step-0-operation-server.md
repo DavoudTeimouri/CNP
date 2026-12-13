@@ -144,7 +144,7 @@ all:
 ```bash
 # Run OS preparation (still as root):
 cd $REPO_ROOT
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml  # add --vault-password-file only if vault enabled
+ansible-playbook -i inventory.yml ops/ansible/os-prep-common.yml  # add --vault-password-file only if vault enabled
 ```
 
 ## What bootstrap does (10 steps)

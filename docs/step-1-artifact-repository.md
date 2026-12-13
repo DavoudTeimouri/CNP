@@ -101,7 +101,7 @@ ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact
 # Add --vault-password-file /workspace/.vault_pass to any command ONLY if vault enabled.
 ```
 
-Images are **user-chosen versions — default `latest`, never forced**. Playbook prompts for the version (press Enter for `latest`, or type a supported version like `2.13.2`); preset with `-e harbor_version=latest|2.13.2` / `-e nexus_version=latest|3.70.1` to skip asking. Harbor tags render as `latest` or `v<x.y.z>` automatically. Compose files are templated to `{{ artifact_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
+Images are **user-chosen versions — default `latest`, never forced**. Playbook prompts for the version (press Enter for `latest`, or type a supported version like `2.13.2`); preset with `-e harbor_version=latest|2.13.2` / `-e nexus_version=latest|3.70.1` to skip asking. Harbor tags render as `latest` or `v<x.y.z>` automatically. Compose files are templated to `{{ artifact_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep-common.yml`).
 
 ### Supported versions (kept updated here)
 

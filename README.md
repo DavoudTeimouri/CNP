@@ -11,7 +11,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 
 - **One control node does everything.** The *Operation Server* (Step 0) runs every playbook over SSH. Workstations never deploy anything directly.
 - **Bootstrap is one script.** `ops/bootstrap-op-server.sh` turns a fresh VM into a control node: checks required repositories first, installs Ansible, workspace, and SSH (vault optional). No extra user — root via `sudo su -`.
-- **Playbooks are role-based.** `os-prep.yml` prepares any server by role; later steps (`deploy-artifact-repository.yml`, …) each own one layer. Skippable steps install nothing and just document the conventions later steps consume.
+- **Playbooks are role-based.** `os-prep-common.yml` prepares any server by role; later steps (`deploy-artifact-repository.yml`, …) each own one layer. Skippable steps install nothing and just document the conventions later steps consume.
 - **Safety by construction.** Preflight checks before installs, prompts before overwrites, timestamped backups, per-task logging with optional fail-fast.
 - **Per-host projects.** Whatever a step deploys lives on *that step's host* under `/workspace/projects/<project-name>/` — data, config, logs, and container bind mounts stay host-visible folders. Nothing project-specific is stored on the Operation Server except the guide and playbooks themselves (`/workspace/ansible/`).
 - **Offline-capable by design.** Internet-first defaults, internal-mirror presets for OS packages, and tarball-based first installs where an artifact repository must exist before it can serve images.
@@ -32,7 +32,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 
 Control-node bootstrap, workspace, and OS preparation (vault optional). Start here — nothing else runs without it.
 
-- **Runs:** `ops/bootstrap-op-server.sh` (10 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` (common prep only) from the clone at `/workspace/ansible`.
+- **Runs:** `ops/bootstrap-op-server.sh` (10 steps as root via `sudo su -`), then `ops/ansible/os-prep-common.yml` (common prep only) from the clone at `/workspace/ansible`.
 - **Preflight first:** prints effective config and checks OS repo, PyPI, and GitHub (when clone needed) — stops before installing anything if any required repo is unreachable. Internal OS mirror via preset `PKG_SOURCE=internal INTERNAL_MIRROR_URL=...` only.
 - **Creates:** Ansible (pinned via pip, `--break-system-packages`), `/workspace/{ansible,playbooks,inventory,backups,scripts}`, root SSH key, SSH compatibility check (no edits), repo clone. Vault password file only if `USE_VAULT=yes`. Chrony keeps distro defaults — only NTP servers change.
 - **Safety:** every config write prompts or backs up first; re-runs skip existing clone/key and never clobber silently. Vault (if enabled) via hidden `read -rsp` prompt — never plain `echo` passwords. Ansible otherwise runs as root/sudoer (`become: yes`).
@@ -67,7 +67,7 @@ All commands run **from the Operation Server** (`/workspace/ansible`) as root or
 | Playbook | When to run | Command |
 |----------|-------------|---------|
 | `ops/bootstrap-op-server.sh` | Once, on fresh Operation Server VM (as root) | `sudo su - && bash ops/bootstrap-op-server.sh` |
-| `ops/ansible/os-prep.yml` | Step 0, Operation Server itself (common prep only) | `ansible-playbook -i inventory.yml ops/ansible/os-prep.yml` |
+| `ops/ansible/os-prep-common.yml` | Step 0, Operation Server itself (common prep only) | `ansible-playbook -i inventory.yml ops/ansible/os-prep-common.yml` |
 | `ops/ansible/os-prep-container-runtime.yml` | Any container host, before Compose deploys (imports common first) | `ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker\|podman` |
 | `ops/ansible/os-prep-artifact-repository.yml` | Step 1 target host (common → runtime infra → artifact role) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/os-prep-artifact-repository.yml` |
 | `ops/ansible/deploy-artifact-repository.yml` | Step 1 deploy on prepared target (`-l <host>`; prompts manager+version) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml -e artifact_manager=harbor\|nexus\|squid\|skip` |
@@ -95,7 +95,7 @@ ansible -i inventory.yml '<host>' -m setup -a 'filter=ansible_os_family'
 
 | Inventory group | Host role | Wrapper playbook | Role name | Data on that host |
 |-----------------|-----------|------------------|-----------|-------------------|
-| `operation_server` | Operation Server (control node, Step 0) | `ops/ansible/os-prep.yml` (common only) | *(none — common prep)* | `/workspace/ansible/` (guide + playbooks only) |
+| `operation_server` | Operation Server (control node, Step 0) | `ops/ansible/os-prep-common.yml` (common only) | *(none — common prep)* | `/workspace/ansible/` (guide + playbooks only) |
 | `artifact_repository` | Artifact Repository Manager target (Step 1) | `ops/ansible/os-prep-artifact-repository.yml`, then `deploy-artifact-repository.yml` | `artifact-repository` | `/workspace/projects/<manager>/` |
 
 Roles are not arbitrary labels. A role is defined by three aligned artifacts — all must agree:
@@ -122,7 +122,7 @@ ansible-playbook -i inventory.yml -l art-01 ops/ansible/deploy-artifact-reposito
   -e artifact_admin_password=... -e harbor_db_password=...
 
 # Ad-hoc role onboarding without a wrapper (generic path via new-host-setup.yml)
-ansible-playbook -i inventory.yml -l '<host>' ops/ansible/os-prep.yml \
+ansible-playbook -i inventory.yml -l '<host>' ops/ansible/os-prep-common.yml \
   -e os_prep_new_host_setup=true -e os_prep_new_host_role=artifact-repository
 ```
 
