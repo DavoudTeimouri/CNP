@@ -21,21 +21,20 @@ All customization variables are printed at play start. Override with `-e` or `op
 ## Prepare
 
 ```bash
-# Interactive choice:
-ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
-  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
+# Standalone run (imports common prep first, then runtime):
+ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml
 
 # Preset (no prompt), e.g. Docker + internal artifact repo as mirror/insecure:
 ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
   -e container_runtime=docker \
   -e 'container_insecure_registries=["artifacts.example.com:5000"]' \
-  -e 'container_registry_mirrors=["https://artifacts.example.com"]' \
-  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
+  -e 'container_registry_mirrors=["https://artifacts.example.com"]'
 
 # Podman example:
 ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
-  -e container_runtime=podman \
-  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
+  -e container_runtime=podman
+
+# Add --vault-password-file /workspace/.vault_pass to any command ONLY if vault enabled.
 ```
 
 What it does:
@@ -57,4 +56,4 @@ Existing `daemon.json` / `registries.conf` prompt before overwrite; backups kept
 
 ## Sysctl ownership
 
-Runtime sysctl lives in `ops/ansible/sysctl/container-runtime.yml`, applied only here. Artifact-repository sysctl (`sysctl/artifact-repository.yml`) still applies on registry hosts via its wrapper — overlapping keys are identical by design (bridge/FD/map), DB/JVM extras stay role-owned.
+Runtime sysctl lives in `ops/ansible/sysctl/container-runtime.yml`, applied only here. Artifact-repository sysctl (`sysctl/artifact-repository.yml`) still applies on artifact hosts via its wrapper — overlapping bridge keys are identical by design, DB/JVM extras stay role-owned. Both files keep only non-default deltas; `vm.max_map_count` is a floor (262144) applied only-if-low.

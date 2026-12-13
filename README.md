@@ -1,6 +1,6 @@
 # Cloud-Native Stack Guide
 
-An Ansible-driven guide for building a cloud-native stack on enterprise Linux — control node first, then registry, then infrastructure — step by step, reproducibly, from one server.
+An Ansible-driven guide for building a cloud-native stack on enterprise Linux — control node first, then artifact repository, then infrastructure — step by step, reproducibly, from one server.
 
 ## About this repository
 
@@ -29,7 +29,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 
 Control-node bootstrap, workspace, and OS preparation (vault optional). Start here — nothing else runs without it.
 
-- **Runs:** `ops/bootstrap-op-server.sh` (10 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` from the clone at `/workspace/ansible`.
+- **Runs:** `ops/bootstrap-op-server.sh` (10 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` (common prep only) from the clone at `/workspace/ansible`.
 - **Preflight first:** prints effective config and checks OS repo, PyPI, and GitHub (when clone needed) — stops before installing anything if any required repo is unreachable. Internal OS mirror via preset `PKG_SOURCE=internal INTERNAL_MIRROR_URL=...` only.
 - **Creates:** Ansible (pinned via pip, `--break-system-packages`), `/workspace/{ansible,playbooks,inventory,backups,scripts}`, root SSH key, SSH compatibility check (no edits), repo clone. Vault password file only if `USE_VAULT=yes`. Chrony keeps distro defaults — only NTP servers change.
 - **Safety:** every config write prompts or backs up first; re-runs skip existing clone/key and never clobber silently. Vault (if enabled) via hidden `read -rsp` prompt — never plain `echo` passwords. Ansible otherwise runs as root/sudoer (`become: yes`).
@@ -44,7 +44,7 @@ Harbor (recommended), Nexus, or Squid proxy — or skip and use an existing arti
 - **Runs:** `ops/ansible/deploy-artifact-repository.yml` from the Operation Server (`-l <artifact-host>`). Prompts `[1] Harbor [2] Nexus [3] Squid [4] Skip`, or preset `-e artifact_manager=...`.
 - **Pre-checks:** prints all customization vars + disk recommendation (`artifact_min_free_gb`, informational only — never blocks), ports free, checks runtime present (prepare via runtime playbook, not ad hoc).
 - **Deploys:** Docker Compose with **user-chosen versions** (prompt default `latest`; preset `-e harbor_version=` / `-e nexus_version=`; supported versions listed in Step 1 guide). Runtime itself prepared separately (`os-prep-container-runtime.yml`: Docker|Podman, bridge/pool, mirrors, insecure registries) — see [Container Runtime Preparation](docs/container-runtime.md). All data/config/logs are host bind-mounts under `/workspace/projects/<manager>/` — writable mounts `rw`, static config `ro`. Config files prompt before overwrite.
-- **First install:** online pulls pinned images direct from Docker Hub, or offline via pre-exported tarball (`artifact_image_source=offline`, `docker load`, `pull_policy: never`). Squid needs no images (OS package).
+- **First install:** online pulls user-chosen-version images direct from Docker Hub, or offline via pre-exported tarball (`artifact_image_source=offline`, `docker load`, `pull_policy: never`). Squid needs no images (OS package).
 - **Skip:** installs nothing; logs the `artifact_url`/insecure/credential conventions later steps consume. Use your existing artifact repository or Internet instead.
 - **After:** playbook prints how to use it — Harbor projects + proxy-cache replication for upstreams, Nexus docker repos, or Squid proxy env/apt snippets.
 
@@ -52,7 +52,21 @@ Harbor (recommended), Nexus, or Squid proxy — or skip and use an existing arti
 
 ### Later steps
 
-Infrastructure layers added step by step on the same model: role prep → checks → pinned deploy → documented use.
+Infrastructure layers added step by step on the same model: role prep → checks → user-versioned deploy → documented use.
+
+## Playbook usage
+
+All commands run **from the Operation Server** (`/workspace/ansible`) as root or a sudoer user (`become: yes` in every playbook). Add `--vault-password-file /workspace/.vault_pass` **only** if you enabled vault (`USE_VAULT=yes`); otherwise no flag. Verify first with `--check --diff` where shown.
+
+| Playbook | When to run | Command |
+|----------|-------------|---------|
+| `ops/bootstrap-op-server.sh` | Once, on fresh Operation Server VM (as root) | `sudo su - && bash ops/bootstrap-op-server.sh` |
+| `ops/ansible/os-prep.yml` | Step 0, Operation Server itself (common prep only) | `ansible-playbook -i inventory.yml ops/ansible/os-prep.yml` |
+| `ops/ansible/os-prep-container-runtime.yml` | Any container host, before Compose deploys (imports common first) | `ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker\|podman` |
+| `ops/ansible/os-prep-artifact-repository.yml` | Step 1 target host (common → runtime infra → artifact role) | `ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml` |
+| `ops/ansible/deploy-artifact-repository.yml` | Step 1 deploy on prepared target (`-l <host>`; prompts manager+version) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml -e artifact_manager=harbor\|nexus\|squid\|skip` |
+
+Shared building blocks (not run directly): `ops/ansible/os-prep-common.yml` (imported by every wrapper), `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`), `lib/ansible/logging.yml` (`vars_files`).
 
 ## Supported operating systems
 

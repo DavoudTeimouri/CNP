@@ -10,21 +10,21 @@ Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 |--------|---------|-------|
 | 1 (default) | **Harbor** | Recommended: OCI registry, proxy-cache replication, RBAC, vulnerability scanning |
 | 2 | Nexus Repository | Multi-format (Docker, Maven, npm, PyPI, apt, Helm); heavier |
-| 3 | Squid proxy only | Egress cache for offline targets; no registry |
+| 3 | Squid proxy only | Egress cache for offline targets; no artifact repository |
 | 4 | Skip | Installs nothing; later steps use your existing artifact-repository/Internet |
 
 All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml` — full candidate set:
 
-- **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_tls_cert`/`artifact_tls_key`, `artifact_admin_user`/`artifact_admin_password` (vault), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
-- **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password vault), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, quotas/scan policy vars
+- **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_tls_cert`/`artifact_tls_key`, `artifact_admin_user`/`artifact_admin_password` (via `-e`/vault-if-enabled), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
+- **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, quotas/scan policy vars
 - **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory`, `nexus_extra_opts`/`nexus_extra_ports`, `nexus_anonymous_pull`, `nexus_blobstore_dir`, `nexus_allow_http`, docker ports
 - **Squid:** `squid_http_port`/`squid_https_port`, `squid_cache_gb`/`squid_cache_mem_mb`, `squid_max_object_size`/`squid_min_object_size`, `squid_cache_l1`/`squid_cache_l2`, `squid_dns_servers`, `squid_forwarded_for`/`squid_via`, `squid_acls`, `squid_http_access_rules`, refresh patterns
 
 ## Prepare target OS
 
 ```bash
-ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
-  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
+# (add --vault-password-file /workspace/.vault_pass only if vault enabled)
+ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml
 ```
 
 Role wrapper imports `os-prep-common.yml` first, then container-runtime infrastructure (`os-prep-container-runtime.yml` — Docker|Podman, not a role), then artifact-repository-role extras (packages/services from `vars/main.yml`; sysctl from `ops/ansible/sysctl/artifact-repository.yml` — `artifact_sysctl`). Each future role gets its own `os-prep-<role>.yml` wrapper + `sysctl/<role>.yml`; common logic stays shared and applies **no** sysctl.
@@ -35,15 +35,15 @@ Deploy playbook prints a disk **recommendation** (`artifact_min_free_gb`, defaul
 
 ## Host layout and volumes
 
-On the **registry target host** (not the Operation Server), everything for this step lives under `/workspace/projects/<manager>/`. Data, configs, logs, and bind mounts stay host-visible folders — backup = copy the folder.
+On the **artifact-repository target host** (not the Operation Server), everything for this step lives under `/workspace/projects/<manager>/`. Data, configs, logs, and bind mounts stay host-visible folders — backup = copy the folder.
 
 ```text
 /workspace/projects/harbor/
 ├── docker-compose.yml      # rendered by playbook (overwrite-prompted)
 ├── config/                 # mounted read-only into containers
-│   ├── artifact-repository/
+│   ├── registry/
 │   └── proxy/
-├── data/                   # Harbor data volume (artifact-repository/database/redis/core/...)
+├── data/                   # Harbor data volume (registry/database/redis/core/...)
 ├── logs/                   # container logs (bind-mounted)
 └── images/                 # offline tarballs (optional)
 
@@ -61,7 +61,7 @@ Container mounts (Harbor example — same pattern for Nexus/Squid):
 | `data/core` | `/config/` | **rw** |
 | `data/jobservice` (+ `data/`) | `/var/log/jobs/` | **rw** |
 | `logs/` | `/var/log/` (+ `/var/log/docker/`, `/var/log/nginx`) | **rw** |
-| `config/artifact-repository/`, `config/proxy/` | `/etc/artifact-repository/`, `/etc/nginx/` | ro |
+| `config/registry/`, `config/proxy/` | `/etc/registry/`, `/etc/nginx/` | ro |
 | `common/config/` (proxy) | `/etc/nginx/` | **rw** |
 | Nexus `data/` | `/nexus-data` | **rw** |
 | Nexus `logs/` | `/nexus-data/log` | **rw** |
@@ -72,14 +72,14 @@ Rule: mounts containers must **write** to (data, core config, job logs, containe
 ## Deploy
 
 ```bash
-# Interactive choice:
-ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
-  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
+# Interactive choice (+ manager/version prompts):
+ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml
 
-# Preset (pinned versions shown in vars; override freely, e.g.):
+# Preset (no prompts; versions user-chosen, supported list below):
 ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
-  -e artifact_manager=harbor -e harbor_version=2.13.2 \
-  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
+  -e artifact_manager=harbor -e harbor_version=latest
+
+# Add --vault-password-file /workspace/.vault_pass to any command ONLY if vault enabled.
 ```
 
 Images are **user-chosen versions — default `latest`, never forced**. Playbook prompts for the version (press Enter for `latest`, or type a supported version like `2.13.2`); preset with `-e harbor_version=latest|2.13.2` / `-e nexus_version=latest|3.70.1` to skip asking. Harbor tags render as `latest` or `v<x.y.z>` automatically. Compose files are templated to `{{ artifact_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
@@ -96,7 +96,7 @@ Update this table whenever defaults or tested pins change. `latest` floats — p
 
 **First install without an artifact repository (chicken-and-egg):** the manager's own images must come from somewhere before any registry exists. Two supported ways:
 
-- **Online (default `artifact_image_source=auto`):** target pulls pinned images from Docker Hub directly. Works when the target has Internet (or a Squid/apt proxy path) — no registry needed yet.
+- **Online (default `artifact_image_source=auto`):** target pulls user-chosen-version images (`latest` by default) from Docker Hub directly. Works when the target has Internet (or a Squid/apt proxy path) — no registry needed yet.
 - **Offline tarball:** on any connected machine, export once: `docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'goharbor|sonatype') -o harbor-2.13.2.tar` (adjust name/version), copy the tar to the controller, then replay with `-e artifact_image_source=offline` (tar under `{{ artifact_data_root }}/<manager>/images/` or set `artifact_offline_dir`/`artifact_offline_tar`). Playbook `docker load`s it and renders `pull_policy: never`, so Compose never touches the network.
 
 If neither path works (no Internet, no tarball), the playbook logs exactly that and installs nothing usable — fix connectivity or supply the tar, then re-run. Squid choice needs no images (OS package), so it works offline from existing OS media/mirror.
@@ -107,4 +107,4 @@ If neither path works (no Internet, no tarball), the playbook logs exactly that 
 - **Nexus:** initial admin password in `{{ artifact_data_root }}/nexus/data/admin.password`; create docker hosted/proxy repositories for each upstream, then push/pull via the configured ports.
 - **Squid:** point targets at `http://{{ artifact_hostname }}:{{ squid_http_port }}` via `http_proxy`/`https_proxy` or apt proxy settings.
 
-Skip mode prints the `artifact_url` / insecure / credential-vault conventions later steps will consume.
+Skip mode prints the `artifact_url` / insecure / credential conventions later steps will consume.
