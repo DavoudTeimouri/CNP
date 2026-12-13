@@ -58,12 +58,14 @@ Infrastructure layers added step by step on the same model: role prep → checks
 
 All commands run **from the Operation Server** (`/workspace/ansible`) as root or a sudoer user (`become: yes` in every playbook). Add `--vault-password-file /workspace/.vault_pass` **only** if you enabled vault (`USE_VAULT=yes`); otherwise no flag. Verify first with `--check --diff` where shown.
 
+> **You must scope every run.** Every playbook declares `hosts: all` on purpose — one playbook serves any host. That means **you** choose the target at run time with `-l <host>` or `-l <group>` (inventory name from `inventory.yml`), or by editing the `hosts:` line before running. Without `-l`, the playbook runs on **every host in inventory, including the Operation Server itself** (`ansible_connection: local`). Always scope target-host playbooks, e.g. `-l art-01` or `-l artifact_repository` (see [Inventory and host roles](#inventory-and-host-roles)).
+
 | Playbook | When to run | Command |
 |----------|-------------|---------|
 | `ops/bootstrap-op-server.sh` | Once, on fresh Operation Server VM (as root) | `sudo su - && bash ops/bootstrap-op-server.sh` |
 | `ops/ansible/os-prep.yml` | Step 0, Operation Server itself (common prep only) | `ansible-playbook -i inventory.yml ops/ansible/os-prep.yml` |
-| `ops/ansible/os-prep-container-runtime.yml` | Any container host, before Compose deploys (imports common first) | `ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker\|podman` |
-| `ops/ansible/os-prep-artifact-repository.yml` | Step 1 target host (common → runtime infra → artifact role) | `ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml` |
+| `ops/ansible/os-prep-container-runtime.yml` | Any container host, before Compose deploys (imports common first) | `ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker\|podman` |
+| `ops/ansible/os-prep-artifact-repository.yml` | Step 1 target host (common → runtime infra → artifact role) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/os-prep-artifact-repository.yml` |
 | `ops/ansible/deploy-artifact-repository.yml` | Step 1 deploy on prepared target (`-l <host>`; prompts manager+version) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml -e artifact_manager=harbor\|nexus\|squid\|skip` |
 
 Shared building blocks (not run directly): `ops/ansible/os-prep-common.yml` (imported by every wrapper), `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`).
