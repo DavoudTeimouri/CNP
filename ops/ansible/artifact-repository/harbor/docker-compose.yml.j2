@@ -23,7 +23,7 @@ services:
     restart: always
     volumes:
       - {{ harbor_data_volume }}/registry:/storage:rw
-      - {{ artifact_data_root }}/harbor/config/artifact-repository/:/etc/artifact-repository/:ro
+      - {{ artifact_data_root }}/harbor/config/registry/:/etc/registry/:ro
     networks:
       - harbor
     depends_on:
@@ -195,11 +195,10 @@ services:
     environment:
       - LOG_PATH=/var/log/nginx
     volumes:
-      - {{ artifact_data_root }}/harbor/config/proxy/:/etc/nginx/:ro
-      - {{ harbor_data_volume }}/common/config/:/etc/nginx/:rw
+      - {{ artifact_data_root }}/harbor/config/proxy/:/etc/nginx/:rw
 {% if artifact_tls_cert | length > 0 %}
-      - {{ harbor_data_volume }}/common/config/secret/tls.crt:/etc/nginx/tls.crt:ro
-      - {{ harbor_data_volume }}/common/config/secret/tls.key:/etc/nginx/tls.key:ro
+      - {{ artifact_data_root }}/harbor/config/proxy/tls.crt:/etc/nginx/tls.crt:ro
+      - {{ artifact_data_root }}/harbor/config/proxy/tls.key:/etc/nginx/tls.key:ro
 {% endif %}
     networks:
       - harbor

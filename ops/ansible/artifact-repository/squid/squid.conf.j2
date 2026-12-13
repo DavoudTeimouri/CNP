@@ -23,7 +23,6 @@ via {{ 'on' if squid_via else 'off' }}
 dns_nameservers {{ squid_dns_servers | join(' ') }}
 refresh_pattern ^ftp: {{ squid_refresh_ftp }}
 refresh_pattern {{ squid_refresh_default }}
-coredump_dir {{ artifact_data_root }}/squid/squid-cache
 visible_hostname {{ squid_visible_hostname | default('squid-proxy') }}
 request_header_access Allow allow all
 request_header_access Authorization allow all

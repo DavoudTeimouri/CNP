@@ -28,5 +28,5 @@ services:
     logging:
       driver: "json-file"
       options:
-        max-size: "{{ harbor_log_max_size | default('10m') }}"
-        max-file: "{{ harbor_log_max_file | default('3') }}"
+        max-size: "{{ container_log_max_size }}"
+        max-file: "{{ container_log_max_file }}"

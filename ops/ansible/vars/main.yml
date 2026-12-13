@@ -58,7 +58,7 @@ os_prep_role_packages:
   artifact-repository: []  # container runtime comes from deploy playbook, not OS prep
   # future roles added here as their wrappers land
 os_prep_role_services_enable:
-  registry: []
+  artifact-repository: []
 # Role sysctl lives in sysctl/<role>.yml, loaded by os-prep-<role>.yml (not here)
 
 # Mandatory logging / error handling configuration
@@ -93,10 +93,6 @@ artifact_upstreams:            # taught in post-deploy guide; grows during proje
 artifact_image_source: "auto"  # auto|online|offline — how manager images reach the target (see below)
 artifact_offline_dir: ""       # offline: local dir (on controller) holding <manager>-<version>.tar; empty = {{ artifact_data_root }}/<manager>/images
 artifact_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
-artifact_runtime_packages:     # legacy fallback only; prefer os-prep-container-runtime.yml
-  Debian: [docker.io, docker-compose-v2]
-  RedHat: [docker, docker-compose-plugin]
-
 # Container Runtime Prep (any container host) — os-prep-container-runtime.yml
 container_runtime: "prompt"          # prompt|docker|podman (default prompt; preset to skip asking)
 container_version: ""                # empty = distro default; override e.g. docker-ce pin handling is manual

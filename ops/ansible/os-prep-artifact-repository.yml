@@ -38,7 +38,7 @@
       ansible.builtin.assert:
         that:
           - os_prep_role_packages['artifact-repository'] is defined
-        fail_msg: "os_prep_role_packages.registry missing in vars/main.yml"
+        fail_msg: "os_prep_role_packages['artifact-repository'] missing in vars/main.yml"
       register: artifact_role_assert
       failed_when: false
 

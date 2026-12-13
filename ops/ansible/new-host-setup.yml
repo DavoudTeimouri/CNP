@@ -54,10 +54,10 @@
     state: present
     sysctl_set: yes
     reload: yes
-  loop: "{{ artifact_sysctl | default({}) | dict2items }}"
+  loop: "{{ lookup('vars', new_host_role.replace('-', '_') + '_sysctl') | default({}) | dict2items }}"
   when:
-    - artifact_sysctl is defined
-    - artifact_sysctl | length > 0
+    - lookup('vars', new_host_role.replace('-', '_') + '_sysctl') is defined
+    - (lookup('vars', new_host_role.replace('-', '_') + '_sysctl') | default({}) | length) > 0
   register: new_host_sysctl_result
   failed_when: false
   changed_when: new_host_sysctl_result.changed

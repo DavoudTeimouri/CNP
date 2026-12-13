@@ -52,8 +52,8 @@
 
     - name: Artifact - resolve version overrides from prompts
       ansible.builtin.set_fact:
-        harbor_version_effective: "{{ (artifact_harbor_version_prompt.user_input | default('') | string | trim) or harbor_version }}"
-        nexus_version_effective: "{{ (artifact_nexus_version_prompt.user_input | default('') | string | trim) or nexus_version }}"
+        harbor_version_effective: "{{ ((artifact_harbor_version_prompt.user_input | default('') if artifact_harbor_version_prompt is defined else '') | string | trim) or harbor_version }}"
+        nexus_version_effective: "{{ ((artifact_nexus_version_prompt.user_input | default('') if artifact_nexus_version_prompt is defined else '') | string | trim) or nexus_version }}"
       failed_when: false
 
     - name: Artifact - resolve choice
@@ -178,7 +178,7 @@
 
     # ----- Container runtime (prepared separately; see os-prep-container-runtime.yml) -----
     - name: Artifact - check container runtime present
-      ansible.builtin.command: "{{ 'docker --version' if container_runtime_effective is defined and container_runtime_effective == 'docker' else 'podman --version' }}"
+      ansible.builtin.command: "{{ 'docker --version' if container_runtime | default('docker') == 'docker' else 'podman --version' }}"
       register: artifact_runtime_check
       failed_when: false
       changed_when: false
