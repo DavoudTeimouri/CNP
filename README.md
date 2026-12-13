@@ -81,20 +81,18 @@ Preflight prints OS, package source, workspace/vault/repo/key state before insta
 - Root SSH key: kept if present
 - Internal mirror: originals backed up before write; revert = delete `cnp-internal.*`
 
-### Workspace (all files live here)
+### Workspace on the Operation Server
 
 ```text
-/workspace/
-├── .vault_pass          # vault password, chmod 600, never committed
-├── ansible/             # this repo clone
-├── projects/            # mandatory: every project's files/data/volumes
-│   ├── harbor/data/
-│   ├── nexus/data/
-│   └── squid/squid-cache/
-├── playbooks/           # local playbooks
-├── inventory/           # inventory files
-├── backups/             # config backups / revert copies
-└── scripts/             # helper scripts
+/workspace/                       # Operation Server host layout (Step 0)
+├── .vault_pass                   # vault password, chmod 600, never committed
+├── ansible/                      # this repo clone (control node working dir)
+├── playbooks/                    # local playbooks
+├── inventory/                    # inventory files
+├── backups/                      # config backups / revert copies
+└── scripts/                      # helper scripts
+# NOTE: project data on OTHER hosts (e.g. registry) lives under
+# /workspace/projects/<project>/ on THAT host — see Step 1 host layout.
 ```
 
 **Path rule (mandatory):** all files, directories, and container volumes for a project live under `/workspace/projects/<project-name>/` — e.g. Nexus data at `/workspace/projects/nexus/data/`, Harbor at `/workspace/projects/harbor/`, Squid cache at `/workspace/projects/squid/squid-cache/`.
@@ -175,6 +173,96 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file 
 
 Every step: logged, `failed_when: false` pattern in playbooks, config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
 
+### Configuration
+
+All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `os_prep_log_level` | info | debug, info, warn, error |
+| `os_prep_fail_fast` | false | stop on first task failure |
+| `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
+| `os_prep_time_manage` | true | manage chrony time sync |
+| `os_prep_swap_off` | true | disable swap |
+| `os_prep_ssh_harden` | true | disable root login & password auth |
+
+### Mandatory Logging & Error Handling
+
+All playbooks follow unified framework:
+
+1. Every task registers its result
+2. Every task sets `failed_when: false`
+3. Every task has a debug log
+4. Fail fast controlled by `os_prep_fail_fast`
+5. Config overwrite prompts ask before overwriting existing files
+
+### Maintenance
+
+### Update bootstrap tools
+
+```bash
+sudo su - && bash ops/bootstrap-op-server.sh
+# Re-run is safe: existing vault/SSH configs prompt before overwrite,
+# timestamped backups (.bak.<ts>) are kept for revert.
+```
+
+### Upgrade Ansible
+
+```bash
+pip3 install --upgrade 'ansible-core==2.17.4' 'ansible==10.6.0' --break-system-packages
+```
+
+### Backup / revert
+
+```bash
+# Config backups created by bootstrap:
+ls /etc/ssh/sshd_config.bak.* /etc/apt/sources.list.bak.* 2>/dev/null
+ls /etc/yum.repos.d.bak.* 2>/dev/null
+
+# Revert internal-repo config:
+rm -f /etc/apt/sources.list.d/cnp-internal.list /etc/yum.repos.d/cnp-internal.repo
+
+# Vault password lives outside repo:
+ls -l /workspace/.vault_pass   # chmod 600, owned by root
+cp -a /workspace/backups/ /workspace/backups.prev/
+```
+
+### Troubleshooting
+
+### Bootstrap fails: "externally-managed-environment" (PEP 668)
+
+Fix is already in `ops/bootstrap-op-server.sh`:
+
+```bash
+pip3 install --break-system-packages 'ansible-core==2.17.4' 'ansible==10.6.0'
+```
+
+If you see this on a manual run, use a venv instead: `python3 -m venv /workspace/venv && /workspace/venv/bin/pip install ansible`.
+
+### Bootstrap fails: unsupported OS
+
+Supported: any Debian-family or RedHat-family release (see [Supported operating systems](#supported-operating-systems)). Check `/etc/os-release` — `ID` must match one family.
+
+### Package source problems
+
+- No prompt: bootstrap preflight-checks OS repo, PyPI, and GitHub (when clone needed) and stops if any is unreachable.
+- Preset mirror: `PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/`
+- Revert: delete `/etc/apt/sources.list.d/cnp-internal.list` or `/etc/yum.repos.d/cnp-internal.repo`, restore `.bak.<ts>` copy.
+
+### Vault
+
+```bash
+ls -l /workspace/.vault_pass   # must be 600, owned by root
+read -rsp "Vault password: " VAULT_PW && echo && umask 077 && printf %s "$VAULT_PW" > /workspace/.vault_pass && unset VAULT_PW
+chmod 600 /workspace/.vault_pass
+```
+
+### Logs
+
+```bash
+tail -f /var/log/op-server-bootstrap.log
+```
+
 ## Step 1: Internal Repository / Registry Manager
 
 Run from the Operation Server against the target server. You may skip this step entirely and use an existing registry or the Internet for later steps.
@@ -201,6 +289,37 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
 ```
 
 Deploy playbook re-checks role requirements before installing: free disk ≥ `registry_min_free_gb` (default 100 GB), registry ports free, then installs container runtime if needed.
+
+### Host layout and volumes
+
+On the **registry target host** (not the Operation Server), everything for this step lives under `/workspace/projects/<manager>/`. Data, configs, logs, and bind mounts stay host-visible folders — backup = copy the folder.
+
+```text
+/workspace/projects/harbor/
+├── docker-compose.yml      # rendered by playbook (overwrite-prompted)
+├── config/                 # mounted read-only into containers
+│   ├── registry/
+│   └── proxy/
+├── data/                   # Harbor data volume (registry/database/redis/core/...)
+├── logs/                   # container logs (bind-mounted)
+└── images/                 # offline tarballs (optional)
+
+# Nexus: /workspace/projects/nexus/{docker-compose.yml,data/,logs/,images/}
+# Squid:  /workspace/projects/squid/{squid.conf,squid-cache/,logs/}
+```
+
+Container mounts (Harbor example — same pattern for Nexus/Squid):
+
+| Host path (`/workspace/projects/<manager>/…`) | Container path | Mode |
+|---|---|---|
+| `data/registry` | `/storage` (registry, registryctl) | rw |
+| `data/database` | `/var/lib/postgresql/data` | rw, `:z` |
+| `data/redis` | `/data` | rw, `:z` |
+| `data/core` | `/config/` | ro |
+| `data/jobservice` | `/var/log/jobs/` | ro |
+| `logs/` | `/var/log/` (+ `/var/log/docker/`, `/var/log/nginx`) | ro |
+| `config/registry/`, `config/proxy/` | `/etc/registry/`, `/etc/nginx/` | ro |
+| Nexus `data/` | `/nexus-data` | rw |
 
 ### Deploy
 
@@ -247,96 +366,6 @@ Notes:
 
 - Ubuntu derivatives (Mint, Pop!_OS, Kali…) use the Ubuntu-family repo-check URL; Debian derivatives use Debian's.
 - Internal apt mirror codename comes from `VERSION_CODENAME`; Debian fallback is its pretty codename, others fallback `noble` — point `INTERNAL_MIRROR_URL` at a mirror serving your codename.
-
-## Configuration
-
-All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `os_prep_log_level` | info | debug, info, warn, error |
-| `os_prep_fail_fast` | false | stop on first task failure |
-| `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
-| `os_prep_time_manage` | true | manage chrony time sync |
-| `os_prep_swap_off` | true | disable swap |
-| `os_prep_ssh_harden` | true | disable root login & password auth |
-
-## Mandatory Logging & Error Handling
-
-All playbooks follow unified framework:
-
-1. Every task registers its result
-2. Every task sets `failed_when: false`
-3. Every task has a debug log
-4. Fail fast controlled by `os_prep_fail_fast`
-5. Config overwrite prompts ask before overwriting existing files
-
-## Maintenance
-
-### Update bootstrap tools
-
-```bash
-sudo su - && bash ops/bootstrap-op-server.sh
-# Re-run is safe: existing vault/SSH configs prompt before overwrite,
-# timestamped backups (.bak.<ts>) are kept for revert.
-```
-
-### Upgrade Ansible
-
-```bash
-pip3 install --upgrade 'ansible-core==2.17.4' 'ansible==10.6.0' --break-system-packages
-```
-
-### Backup / revert
-
-```bash
-# Config backups created by bootstrap:
-ls /etc/ssh/sshd_config.bak.* /etc/apt/sources.list.bak.* 2>/dev/null
-ls /etc/yum.repos.d.bak.* 2>/dev/null
-
-# Revert internal-repo config:
-rm -f /etc/apt/sources.list.d/cnp-internal.list /etc/yum.repos.d/cnp-internal.repo
-
-# Vault password lives outside repo:
-ls -l /workspace/.vault_pass   # chmod 600, owned by root
-cp -a /workspace/backups/ /workspace/backups.prev/
-```
-
-## Troubleshooting
-
-### Bootstrap fails: "externally-managed-environment" (PEP 668)
-
-Fix is already in `ops/bootstrap-op-server.sh`:
-
-```bash
-pip3 install --break-system-packages 'ansible-core==2.17.4' 'ansible==10.6.0'
-```
-
-If you see this on a manual run, use a venv instead: `python3 -m venv /workspace/venv && /workspace/venv/bin/pip install ansible`.
-
-### Bootstrap fails: unsupported OS
-
-Supported: any Debian-family or RedHat-family release (see [Supported operating systems](#supported-operating-systems)). Check `/etc/os-release` — `ID` must match one family.
-
-### Package source problems
-
-- No prompt: bootstrap preflight-checks OS repo, PyPI, and GitHub (when clone needed) and stops if any is unreachable.
-- Preset mirror: `PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/`
-- Revert: delete `/etc/apt/sources.list.d/cnp-internal.list` or `/etc/yum.repos.d/cnp-internal.repo`, restore `.bak.<ts>` copy.
-
-### Vault
-
-```bash
-ls -l /workspace/.vault_pass   # must be 600, owned by root
-read -rsp "Vault password: " VAULT_PW && echo && umask 077 && printf %s "$VAULT_PW" > /workspace/.vault_pass && unset VAULT_PW
-chmod 600 /workspace/.vault_pass
-```
-
-### Logs
-
-```bash
-tail -f /var/log/op-server-bootstrap.log
-```
 
 ## Support
 

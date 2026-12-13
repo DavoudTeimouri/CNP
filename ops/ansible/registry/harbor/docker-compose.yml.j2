@@ -6,8 +6,8 @@ services:
     container_name: harbor-log
     restart: always
     volumes:
-      - /var/log/harbor/:/var/log/docker/:ro
-      - /var/log/harbor/:/var/log/:ro
+      - {{ harbor_data_volume }}/logs:/var/log/docker/:ro
+      - {{ harbor_data_volume }}/logs:/var/log/:ro
     networks:
       - harbor
     logging:

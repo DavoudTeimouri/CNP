@@ -211,6 +211,7 @@
       loop:
         - "{{ registry_compose_dir }}"
         - "{{ registry_data_root }}/harbor/data"
+        - "{{ registry_data_root }}/harbor/logs"
         - "{{ registry_data_root }}/nexus/data"
         - "{{ registry_data_root }}/squid-cache"
       when: registry_manager_effective in ['harbor', 'nexus', 'squid']
