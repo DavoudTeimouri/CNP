@@ -68,10 +68,50 @@ os_prep_role_sysctl: {}           # { role_name: {key: value} }
 os_prep_log_level: "info"          # debug, info, warn, error
 os_prep_fail_fast: false           # if true, stop on first task failure
 os_prep_ignore_errors_default: false
-os_prep_config_overwrite: "{{ os_prep_config_overwrite | default('prompt') }}"
+os_prep_config_overwrite: "prompt"
 
 # Credentials (encrypted via ansible-vault in group_vars/all/vault.yml)
 # os_prep_ssh_user:
 # os_prep_ssh_key_path:
 # os_prep_vault_password:
+
+# Registry Manager (Step 1) — deploy-registry.yml
+# registry_manager: prompt|harbor|nexus|squid|skip  (prompt default; preset to skip asking)
+registry_manager: "prompt"
+registry_hostname: "registry.example.com"
+registry_http_port: 80
+registry_https_port: 443
+registry_data_root: "/srv/registry"
+registry_config_overwrite: "prompt"
+registry_admin_user: "admin"
+registry_admin_password: ""   # set in vault only (-e or vault.yml); never commit a real value
+registry_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus/Squid
+registry_tls_key: ""
+registry_min_free_gb: 100      # preflight: required free space on registry_data_root filesystem
+registry_upstreams:            # taught in post-deploy guide; grows during project
+  - name: dockerhub
+    url: "https://registry-1.docker.io"
+  - name: quay
+    url: "https://quay.io"
+registry_runtime_packages:     # installed by deploy-registry.yml (not bootstrap)
+  Debian: [docker.io, docker-compose-v2]
+  RedHat: [docker, docker-compose-plugin]
+
+# Harbor (pinned; override with -e harbor_version=<x.y.z>)
+harbor_version: "2.13.2"
+harbor_data_volume: "/srv/registry/harbor/data"
+harbor_admin_password: "{{ registry_admin_password }}"
+harbor_db_password: ""       # vault only
+harbor_redis_password: "" # vault only
+harbor_enable_clair: true
+harbor_unsupported_ua: "docker-client"
+
+# Nexus (pinned; override with -e nexus_version=<x.y.z>)
+nexus_version: "3.70.1"
+nexus_docker_hosted_port: 5000
+nexus_docker_proxy_port: 5001
+
+# Squid proxy (package version from OS repos; no pinned container image)
+squid_http_port: 3128
+squid_cache_gb: 10
 

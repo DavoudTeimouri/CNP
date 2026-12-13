@@ -113,6 +113,56 @@ cd $REPO_ROOT
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 ```
 
+## Step 1: Internal Repository / Registry Manager
+
+Run from the Operation Server against the target server. You may skip this step entirely and use an existing registry or the Internet for later steps.
+
+### Choose a manager
+
+Playbook asks (preset to skip asking with `-e registry_manager=...`):
+
+| Choice | Manager | Notes |
+|--------|---------|-------|
+| 1 (default) | **Harbor** | Recommended: OCI registry, proxy-cache replication, RBAC, vulnerability scanning |
+| 2 | Nexus Repository | Multi-format (Docker, Maven, npm, PyPI, apt, Helm); heavier |
+| 3 | Squid proxy only | Egress cache for offline targets; no registry |
+| 4 | Skip | Installs nothing; later steps use your existing registry/Internet |
+
+All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml`: `registry_hostname`, ports, `registry_data_root`, `registry_min_free_gb`, `harbor_version`, `nexus_version`, `squid_http_port`, `squid_cache_gb`, `registry_config_overwrite`, `registry_upstreams`, TLS cert/key paths, admin credentials (vault only).
+
+### Prepare target OS
+
+```bash
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  -e os_prep_role=registry -e os_prep_new_host_setup=true \
+  --vault-password-file /workspace/.vault_pass
+```
+
+Deploy playbook re-checks role requirements before installing: free disk ≥ `registry_min_free_gb` (default 100 GB), registry ports free, then installs container runtime if needed.
+
+### Deploy
+
+```bash
+# Interactive choice:
+ansible-playbook -i inventory.yml -l <registry-host> ops/ansible/deploy-registry.yml \
+  --vault-password-file /workspace/.vault_pass
+
+# Preset (pinned versions shown in vars; override freely, e.g.):
+ansible-playbook -i inventory.yml -l <registry-host> ops/ansible/deploy-registry.yml \
+  -e registry_manager=harbor -e harbor_version=2.13.2 \
+  --vault-password-file /workspace/.vault_pass
+```
+
+Images are **pinned, never floating `latest` by default** — defaults recommend latest stable at authoring time (`harbor_version=2.13.2`, `nexus_version=3.70.1`); set your own with `-e`. Compose files are templated to `{{ registry_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
+
+### Use it
+
+- **Harbor:** login at `https://{{ registry_hostname }}`, create a project, add proxy-cache replication rules for upstreams in `registry_upstreams` (Docker Hub, Quay by default; list grows during the project), then `docker login`, tag, and push images.
+- **Nexus:** initial admin password in `{{ registry_data_root }}/nexus/data/admin.password`; create docker hosted/proxy repositories for each upstream, then push/pull via the configured ports.
+- **Squid:** point targets at `http://{{ registry_hostname }}:{{ squid_http_port }}` via `http_proxy`/`https_proxy` or apt proxy settings.
+
+Skip mode prints the `registry_url` / insecure / credential-vault conventions later steps will consume.
+
 ## Future-run safety (accidental-overwrite protection)
 
 Preflight prints OS, package source, workspace/vault/repo/key state before installing anything. Later steps keep the protection:
