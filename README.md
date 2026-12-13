@@ -19,6 +19,39 @@ One guide for the whole project. Step 0: prepare the Operation Server.
 | Access | root via `sudo su -` (no extra user created) |
 | Network | Static IP or reserved DHCP, outbound to required repositories (preflight-checked) |
 
+### Required repositories (checked before anything installs)
+
+Bootstrap does **not ask** Internet vs internal. Before installing anything it prints the effective configuration and checks every required repository. If any required repo is unreachable, bootstrap stops with the failing URLs and installs nothing.
+
+| Required repository | Default (Internet) | Internal preset |
+|---|---|---|
+| OS packages (apt) | `archive.ubuntu.com` / `deb.debian.org` | `INTERNAL_MIRROR_URL` |
+| OS packages (dnf) | host from existing `/etc/yum.repos.d/*.repo` | `INTERNAL_MIRROR_URL` |
+| PyPI (Ansible) | `https://pypi.org/simple/` | same (no internal PyPI support yet) |
+| GitHub (repo clone) | `https://github.com/DavoudTeimouri/CNP.git` | skipped if `/workspace/ansible` already cloned |
+
+Preset a mirror without any prompt (environment, before run):
+
+```bash
+PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/
+```
+
+**Internal repository contract (what bootstrap configures)** (what bootstrap configures)
+
+| Distro family | File written | Content |
+|---------------|--------------|---------|
+| Ubuntu/Debian | `/etc/apt/sources.list.d/cnp-internal.list` | `deb [trusted=yes] <INTERNAL_MIRROR_URL> <codename> main restricted universe multiverse` |
+| RHEL/Rocky/Alma/CentOS/Fedora/Oracle | `/etc/yum.repos.d/cnp-internal.repo` | `[cnp-internal]` `baseurl=<INTERNAL_MIRROR_URL>` `enabled=1` `gpgcheck=0` |
+
+Mirror requirements:
+
+- **apt:** `<URL>/dists/<codename>/` + `pool/` layout for `main restricted universe multiverse`. Codename from `/etc/os-release` (`VERSION_CODENAME`), fallback `noble` — wrong for Debian (e.g. `bookworm`); set correct mirror per distro.
+- **dnf:** `<URL>` must contain `repodata/` + RPMs for this distro/release/arch (single repo, no per-release sub-path handling).
+
+Backups: `/etc/apt/sources.list.bak.<ts>` / `/etc/yum.repos.d.bak.<ts>/`. Revert: remove `cnp-internal.*` file, restore backup if needed.
+
+> Only OS packages use the mirror. PyPI and GitHub are still required and checked; if unavailable bootstrap stops. Fully offline bootstrap (internal PyPI + local repo copy) is not implemented yet.
+
 ### Download or Clone
 
 ```bash
@@ -83,39 +116,6 @@ all:
 cd $REPO_ROOT
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 ```
-
-## Required repositories (checked before anything installs)
-
-Bootstrap does **not ask** Internet vs internal. Before installing anything it prints the effective configuration and checks every required repository. If any required repo is unreachable, bootstrap stops with the failing URLs and installs nothing.
-
-| Required repository | Default (Internet) | Internal preset |
-|---|---|---|
-| OS packages (apt) | `archive.ubuntu.com` / `deb.debian.org` | `INTERNAL_MIRROR_URL` |
-| OS packages (dnf) | host from existing `/etc/yum.repos.d/*.repo` | `INTERNAL_MIRROR_URL` |
-| PyPI (Ansible) | `https://pypi.org/simple/` | same (no internal PyPI support yet) |
-| GitHub (repo clone) | `https://github.com/DavoudTeimouri/CNP.git` | skipped if `/workspace/ansible` already cloned |
-
-Preset a mirror without any prompt (environment, before run):
-
-```bash
-PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/
-```
-
-### Internal repository contract (what bootstrap configures)
-
-| Distro family | File written | Content |
-|---------------|--------------|---------|
-| Ubuntu/Debian | `/etc/apt/sources.list.d/cnp-internal.list` | `deb [trusted=yes] <INTERNAL_MIRROR_URL> <codename> main restricted universe multiverse` |
-| RHEL/Rocky/Alma/CentOS/Fedora/Oracle | `/etc/yum.repos.d/cnp-internal.repo` | `[cnp-internal]` `baseurl=<INTERNAL_MIRROR_URL>` `enabled=1` `gpgcheck=0` |
-
-Mirror requirements:
-
-- **apt:** `<URL>/dists/<codename>/` + `pool/` layout for `main restricted universe multiverse`. Codename from `/etc/os-release` (`VERSION_CODENAME`), fallback `noble` — wrong for Debian (e.g. `bookworm`); set correct mirror per distro.
-- **dnf:** `<URL>` must contain `repodata/` + RPMs for this distro/release/arch (single repo, no per-release sub-path handling).
-
-Backups: `/etc/apt/sources.list.bak.<ts>` / `/etc/yum.repos.d.bak.<ts>/`. Revert: remove `cnp-internal.*` file, restore backup if needed.
-
-> Only OS packages use the mirror. PyPI and GitHub are still required and checked; if unavailable bootstrap stops. Fully offline bootstrap (internal PyPI + local repo copy) is not implemented yet.
 
 ## Future-run safety (accidental-overwrite protection)
 
