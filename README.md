@@ -8,6 +8,15 @@ One guide for the whole project. Step 0: prepare the Operation Server, then prep
 - Root access on operation server via `sudo su -` (no extra user created)
 - Reachable repositories on operation server — checked by bootstrap preflight before installing; Internet/default repos unless `PKG_SOURCE=internal` preset (see [Required repositories](#required-repositories-checked-before-anything-installs))
 
+## Requirements
+
+| Item | Value |
+|------|-------|
+| OS | Latest supported Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux |
+| CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
+| Access | root via `sudo su -` (no extra user created) |
+| Network | Static IP or reserved DHCP, outbound to required repositories and target nodes (preflight-checked) |
+
 ## How to Use This Repository
 
 ### Download or Clone
@@ -31,13 +40,11 @@ export REPO_ROOT=$(pwd)
 
 The operation server is the control node. It runs Ansible playbooks for all target servers.
 
-Hardware minimum:
+### Provision the VM
 
-| Role | vCPU | RAM | Disk |
-|------|------|-----|------|
-| Operation server | 2 | 4 GB | 100 GB |
+Provision a VM matching [Requirements](#requirements).
 
-Provision a VM matching the requirements below, then:
+### Run bootstrap
 
 ```bash
 # SSH into the VM, then switch to root (no extra user is created)
@@ -45,17 +52,20 @@ sudo su -
 
 # Run bootstrap (installs Python, Ansible, sets up vault)
 bash ops/bootstrap-op-server.sh  # checks required repos first, stops if unavailable
-
-# Replace the generated vault password with your own
-read -rsp "Vault password: " VAULT_PW && echo && umask 077 && printf %s "$VAULT_PW" > /workspace/.vault_pass && unset VAULT_PW
-chmod 600 /workspace/.vault_pass
-
-# Run OS preparation (still as root):
-cd $REPO_ROOT/ops/ansible
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 ```
 
-## Inventory
+### Set the vault password
+
+Bootstrap generates a random password at `/workspace/.vault_pass` — replace it with your own via hidden prompt (never `echo` a plain password; it lands in shell history):
+
+```bash
+read -rsp "Vault password: " VAULT_PW && echo && umask 077 && printf %s "$VAULT_PW" > /workspace/.vault_pass && unset VAULT_PW
+chmod 600 /workspace/.vault_pass
+```
+
+Credentials live in `group_vars/all/vault.yml`, encrypted via ansible-vault. The password file is never committed.
+
+### Create inventory
 
 Create `inventory.yml` at repo root with your target hosts:
 
@@ -71,18 +81,46 @@ all:
     # target servers — add as you prepare them
 ```
 
-## Vault
+### Run OS preparation
 
-Credentials stored in `group_vars/all/vault.yml` encrypted via ansible-vault. Vault password at `/workspace/.vault_pass` (chmod 600, never committed).
+```bash
+# Run OS preparation (still as root):
+cd $REPO_ROOT
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
+```
 
-## Requirements
+## Prepare other servers by role
 
-| Item | Value |
-|------|-------|
-| OS | Latest supported Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux |
-| CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
-| Access | root via `sudo su -` (no extra user created) |
-| Network | Static IP or reserved DHCP, outbound to required repositories and target nodes (preflight-checked) |
+```bash
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  -e os_prep_role=worker \
+  -e os_prep_new_host_setup=true \
+  --vault-password-file /workspace/.vault_pass
+```
+
+Role packages/services/sysctl from `ops/ansible/vars/main.yml`: `os_prep_role_packages`, `os_prep_role_services_enable`, `os_prep_role_sysctl`.
+
+## Daily flow
+
+```bash
+# already root (sudo su -)
+cd /workspace/ansible
+
+# Prepare / re-prepare a server (OS level)
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  --vault-password-file /workspace/.vault_pass
+```
+
+### Add a server
+
+1. Provision VM (enterprise distro: Ubuntu, Oracle Linux, RHEL, Rocky, AlmaLinux).
+2. Add host to `inventory.yml`.
+3. Distribute root public key: `cat /root/.ssh/id_ed25519.pub` → target `~/.ssh/authorized_keys`.
+4. Run OS prep above (role vars in `ops/ansible/vars/main.yml`).
+
+### Configuration changes
+
+Edit `ops/ansible/vars/main.yml`, re-run `os-prep.yml`. Config files prompt before overwrite (`os_prep_config_overwrite=prompt|yes|no`); backups are kept.
 
 ## Required repositories (checked before anything installs)
 
@@ -160,41 +198,32 @@ Preflight prints OS, package source, workspace/vault/repo/key state before insta
 
 Every step: logged, `failed_when: false` pattern in playbooks, config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
 
-## Prepare other servers by role
-
-```bash
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
-  -e os_prep_role=worker -e os_prep_new_host_setup=true \
-  --vault-password-file /workspace/.vault_pass
-```
-
-Role packages/services/sysctl from `ops/ansible/vars/main.yml`: `os_prep_role_packages`, `os_prep_role_services_enable`, `os_prep_role_sysctl`.
-
 ## Distros supported
 
 Ubuntu/Debian (`apt`), RHEL/Rocky/AlmaLinux/CentOS/Fedora/Oracle Linux (`dnf`). Playbooks use `ansible_os_family` + `ansible_pkg_mgr`. No distro-specific paths beyond that.
 
-## Daily flow
+## Configuration
 
-```bash
-# already root (sudo su -)
-cd /workspace/ansible
+All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
 
-# Prepare / re-prepare a server (OS level)
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
-  --vault-password-file /workspace/.vault_pass
-```
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `os_prep_log_level` | info | debug, info, warn, error |
+| `os_prep_fail_fast` | false | stop on first task failure |
+| `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
+| `os_prep_time_manage` | true | manage chrony time sync |
+| `os_prep_swap_off` | true | disable swap |
+| `os_prep_ssh_harden` | true | disable root login & password auth |
 
-### Add a server
+## Mandatory Logging & Error Handling
 
-1. Provision VM (enterprise distro: Ubuntu, Oracle Linux, RHEL, Rocky, AlmaLinux).
-2. Add host to `inventory.yml`.
-3. Distribute root public key: `cat /root/.ssh/id_ed25519.pub` → target `~/.ssh/authorized_keys`.
-4. Run OS prep above (role vars in `ops/ansible/vars/main.yml`).
+All playbooks follow unified framework:
 
-### Configuration changes
-
-Edit `ops/ansible/vars/main.yml`, re-run `os-prep.yml`. Config files prompt before overwrite (`os_prep_config_overwrite=prompt|yes|no`); backups are kept.
+1. Every task registers its result
+2. Every task sets `failed_when: false`
+3. Every task has a debug log
+4. Fail fast controlled by `os_prep_fail_fast`
+5. Config overwrite prompts ask before overwriting existing files
 
 ## Maintenance
 
@@ -274,29 +303,6 @@ tail -f /var/log/op-server-bootstrap.log
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
   -e os_prep_log_level=debug --vault-password-file /workspace/.vault_pass
 ```
-
-## Configuration
-
-All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `os_prep_log_level` | info | debug, info, warn, error |
-| `os_prep_fail_fast` | false | stop on first task failure |
-| `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
-| `os_prep_time_manage` | true | manage chrony time sync |
-| `os_prep_swap_off` | true | disable swap |
-| `os_prep_ssh_harden` | true | disable root login & password auth |
-
-## Mandatory Logging & Error Handling
-
-All playbooks follow unified framework:
-
-1. Every task registers its result
-2. Every task sets `failed_when: false`
-3. Every task has a debug log
-4. Fail fast controlled by `os_prep_fail_fast`
-5. Config overwrite prompts ask before overwriting existing files
 
 ## Support
 
