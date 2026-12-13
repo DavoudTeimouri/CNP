@@ -5,7 +5,7 @@ Step 0 scope only: running the Operation Server and preparing servers by role.
 ## Daily flow
 
 ```bash
-sudo -iu ops
+# already root (sudo su -)
 cd /workspace/ansible
 
 # Prepare / re-prepare a server (OS level)
@@ -22,7 +22,7 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
 
 1. Provision VM (enterprise distro: Ubuntu, Oracle Linux, RHEL, Rocky, AlmaLinux).
 2. Add host to `inventory.yml`.
-3. Distribute ops public key: `sudo -u ops cat /home/ops/.ssh/id_ed25519.pub` → target `~/.ssh/authorized_keys`.
+3. Distribute root public key: `cat /root/.ssh/id_ed25519.pub` → target `~/.ssh/authorized_keys`.
 4. Run OS prep above (role vars in `ops/ansible/vars/main.yml`: `os_prep_role_packages`, `os_prep_role_services_enable`, `os_prep_role_sysctl`).
 
 ## Configuration changes

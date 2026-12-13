@@ -40,35 +40,34 @@ Package source: [1] Internet (default repos) [2] Internal repository [1]:
 ## Run
 
 ```bash
-# as root / sudo on fresh VM
-sudo bash ops/bootstrap-op-server.sh
+# as root on fresh VM (no extra user created)
+sudo su -
+bash ops/bootstrap-op-server.sh
 
 # replace generated vault password
 echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
-chmod 600 /workspace/.vault_pass && chown ops:ops /workspace/.vault_pass
+chmod 600 /workspace/.vault_pass
 
-# as ops user: OS prep (Operation Server itself)
-sudo -iu ops
+# OS prep (Operation Server itself, still as root)
 cd /workspace/ansible
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
   --vault-password-file /workspace/.vault_pass
 ```
 
-## What bootstrap does (13 steps)
+## What bootstrap does (12 steps)
 
 1. Detect OS (Ubuntu/Debian or RHEL/Rocky/Alma/CentOS/Fedora/Oracle `ol`)
 2. Choose package source (Internet or internal repository)
 3. Install base packages from chosen source
 4. Install Ansible via pip (`--break-system-packages`, PEP 668)
 5. Install `community.general` collection
-6. Create `ops` user + passwordless sudo (`sudo` group on Debian, `wheel` on RHEL-family)
-7. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `ops`
-8. Configure git for `ops`
-9. Generate ed25519 SSH key for `ops` (public key shown — distribute to targets)
-10. Create `/workspace/.vault_pass` (asks before overwrite)
-11. Harden SSH (asks before overwrite, timestamped backup first)
-12. Clone repo to `/workspace/ansible` if missing
-13. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
+6. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `root:root`
+7. Configure git for `root`
+8. Generate ed25519 SSH key for `root` (public key shown — distribute to targets)
+9. Create `/workspace/.vault_pass` (asks before overwrite)
+10. Harden SSH (asks before overwrite, timestamped backup first)
+11. Clone repo to `/workspace/ansible` if missing
+12. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
 
 Every step: logged, `failed_when: false` pattern in playbooks, config
 overwrite prompts, timestamped backups. Revert = restore backup file,

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Operation Server Bootstrap Script
-# Run as root or with sudo on a fresh VM before any Ansible playbook exists.
-# This prepares the control node so it can run Ansible playbooks for target nodes.
+# Run as root (default user: sudo su -) on a fresh VM before any Ansible playbook exists.
+# No extra user is created. This prepares the control node so it can run Ansible playbooks for target nodes.
 #
-# Usage: curl -fsSL ... | bash   or   sudo bash ops/bootstrap-op-server.sh
+# Usage: sudo su - && bash ops/bootstrap-op-server.sh
 
 set -euo pipefail
 
@@ -37,7 +37,7 @@ else
 fi
 
 STEP=0
-TOTAL_STEPS=13
+TOTAL_STEPS=12
 ERRORS=0
 WARNINGS=0
 START_TIME=$(date +%s)
@@ -220,59 +220,42 @@ case "$OS_ID" in
     ;;
 esac
 
-# 3. Install Ansible via pip (system-wide, PEP 668 compat)
+# 4. Install Ansible via pip (system-wide, PEP 668 compat)
 log_step "Installing Ansible"
 run_cmd "Upgrading pip" pip3 install --upgrade pip --break-system-packages
 run_cmd "Installing ansible-core" pip3 install 'ansible-core==2.17.4' --break-system-packages
 run_cmd "Installing ansible" pip3 install 'ansible==10.6.0' --break-system-packages
 
-# 4. Install Ansible Galaxy collections
+# 5. Install Ansible Galaxy collections
 log_step "Installing Ansible Galaxy collections"
 run_cmd "Install community.general" ansible-galaxy collection install community.general --force
-
-# 5. Create ops user with passwordless sudo
-log_step "Creating ops user"
-if ! id ops &>/dev/null; then
-  case "$OS_ID" in
-    ubuntu|debian) useradd -m -s /bin/bash -G sudo ops ;;
-    rhel|rocky|almalinux|centos|fedora|ol) useradd -m -s /bin/bash -G wheel ops ;;
-  esac
-  log_success "ops user created"
-else
-  log_info "ops user already exists"
-fi
-
-log_info "Configuring passwordless sudo for ops"
-echo 'ops ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ops
-chmod 440 /etc/sudoers.d/ops
-visudo -cf /etc/sudoers.d/ops
 
 # 6. Create workspace directory structure
 log_step "Creating workspace directory structure"
 mkdir -p /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups /workspace/scripts
-chown -R ops:ops /workspace
+chown -R root:root /workspace
 chmod 755 /workspace /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups /workspace/scripts
 
-# 7. Configure git for ops user
-log_step "Configuring git for ops user"
-sudo -u ops git config --global user.name "Operations"
-sudo -u ops git config --global user.email "ops@localhost"
-sudo -u ops git config --global init.defaultBranch main
+# 7. Configure git for root user
+log_step "Configuring git for root user"
+git config --global user.name "Operations"
+git config --global user.email "root@localhost"
+git config --global init.defaultBranch main
 
-# 8. Setup ops SSH key (generate if missing)
-log_step "Setting up ops SSH key"
-OPS_SSH_DIR=/home/ops/.ssh
-sudo -u ops mkdir -p "$OPS_SSH_DIR"
-chmod 700 "$OPS_SSH_DIR"
-if [[ ! -f "$OPS_SSH_DIR/id_ed25519" ]]; then
-  sudo -u ops ssh-keygen -t ed25519 -f "$OPS_SSH_DIR/id_ed25519" -N "" -C "ops@$(hostname -f)"
-  log_success "Generated ed25519 key for ops user"
+# 8. Setup root SSH key (generate if missing)
+log_step "Setting up root SSH key"
+ROOT_SSH_DIR=/root/.ssh
+mkdir -p "$ROOT_SSH_DIR"
+chmod 700 "$ROOT_SSH_DIR"
+if [[ ! -f "$ROOT_SSH_DIR/id_ed25519" ]]; then
+  ssh-keygen -t ed25519 -f "$ROOT_SSH_DIR/id_ed25519" -N "" -C "root@$(hostname -f)"
+  log_success "Generated ed25519 key for root user"
 else
-  log_info "SSH key already exists for ops user"
+  log_info "SSH key already exists for root user"
 fi
 
-log_info "Ops public key (distribute to target nodes):"
-log_raw "$(sudo -u ops cat "${OPS_SSH_DIR}/id_ed25519.pub")"
+log_info "Root public key (distribute to target nodes):"
+log_raw "$(cat "${ROOT_SSH_DIR}/id_ed25519.pub")"
 
 # 9. Create vault password file
 log_step "Creating vault password file"
@@ -290,7 +273,7 @@ else
   run_cmd "Generating random vault password" bash -c "openssl rand -base64 32 > '${VAULT_PASS_FILE}'"
   log_warn "Generated random vault password at ${VAULT_PASS_FILE} — REPLACE with your actual vault password"
 fi
-chown ops:ops "$VAULT_PASS_FILE"
+chown root:root "$VAULT_PASS_FILE"
 chmod 600 "$VAULT_PASS_FILE"
 
 # 10. Harden SSH
@@ -316,7 +299,7 @@ log_step "Cloning repository"
 REPO_DIR=/workspace/ansible
 if [[ ! -d "$REPO_DIR/.git" ]]; then
   echo "Cloning repository..."
-  sudo -u ops git clone https://github.com/DavoudTeimouri/CNP.git "$REPO_DIR"
+  git clone https://github.com/DavoudTeimouri/CNP.git "$REPO_DIR"
 else
   echo "Repository already cloned at $REPO_DIR."
 fi
@@ -337,18 +320,16 @@ echo "Next steps:"
 echo "1. REPLACE the vault password:"
 echo "   echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass"
 echo "   chmod 600 /workspace/.vault_pass"
-echo "   chown ops:ops /workspace/.vault_pass"
 echo ""
 echo "2. Configure target nodes to use Squid proxy (port 3128):"
 echo "   export http_proxy=http://$(hostname -I | awk '{print $1}'):3128"
 echo "   export https_proxy=http://$(hostname -I | awk '{print $1}'):3128"
 echo ""
-echo "3. Distribute ops SSH public key to all target nodes:"
-echo "   sudo -u ops cat /home/ops/.ssh/id_ed25519.pub"
+echo "3. Distribute root SSH public key to all target nodes:"
+echo "   cat /root/.ssh/id_ed25519.pub"
 echo "   # Add this key to ~/.ssh/authorized_keys on each target node"
 echo ""
-echo "4. Switch to ops user and run OS preparation:"
-echo "   sudo -iu ops"
+echo "4. Run OS preparation (still as root):"
 echo "   cd /workspace/ansible"
 echo "   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass"
 echo ""

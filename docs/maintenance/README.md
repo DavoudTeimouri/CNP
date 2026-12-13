@@ -7,7 +7,7 @@ Step 0 scope only: Operation Server and OS-prepared servers.
 ### Update bootstrap tools
 
 ```bash
-sudo bash ops/bootstrap-op-server.sh
+sudo su - && bash ops/bootstrap-op-server.sh
 # Re-run is safe: existing vault/SSH configs prompt before overwrite,
 # timestamped backups (.bak.<ts>) are kept for revert.
 ```
@@ -15,7 +15,6 @@ sudo bash ops/bootstrap-op-server.sh
 ### Upgrade Ansible
 
 ```bash
-sudo -iu ops
 pip3 install --upgrade 'ansible-core==2.17.4' 'ansible==10.6.0' --break-system-packages
 ansible-galaxy collection install community.general --force
 ```
@@ -31,7 +30,7 @@ ls /etc/yum.repos.d.bak.* 2>/dev/null
 sudo rm -f /etc/apt/sources.list.d/cnp-internal.list /etc/yum.repos.d/cnp-internal.repo
 
 # Vault password lives outside repo:
-ls -l /workspace/.vault_pass   # chmod 600, owned by ops
+ls -l /workspace/.vault_pass   # chmod 600, owned by root
 cp -a /workspace/backups/ /workspace/backups.prev/
 ```
 

@@ -27,8 +27,8 @@ Check `/etc/os-release` — `ID` must match one of those.
 ## SSH / Ansible cannot connect
 
 ```bash
-# From operation server as ops user:
-sudo -u ops cat /home/ops/.ssh/id_ed25519.pub
+# From operation server (as root):
+cat /root/.ssh/id_ed25519.pub
 # Copy that key into ~/.ssh/authorized_keys on target (chmod 600)
 
 ansible -i inventory.yml all -m ping --vault-password-file /workspace/.vault_pass
@@ -37,9 +37,9 @@ ansible -i inventory.yml all -m ping --vault-password-file /workspace/.vault_pas
 ## Vault
 
 ```bash
-ls -l /workspace/.vault_pass   # must be 600, owned by ops
+ls -l /workspace/.vault_pass   # must be 600, owned by root
 echo 'YOUR_PASSWORD' > /workspace/.vault_pass
-chmod 600 /workspace/.vault_pass && chown ops:ops /workspace/.vault_pass
+chmod 600 /workspace/.vault_pass
 ```
 
 ## Logs

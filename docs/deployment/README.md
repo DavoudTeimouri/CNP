@@ -8,10 +8,9 @@ steps come later, built on this base.
 See [operation-server.md](operation-server.md). Short version:
 
 ```bash
-sudo bash ops/bootstrap-op-server.sh   # asks: Internet or internal repo?
+sudo su - && bash ops/bootstrap-op-server.sh   # asks: Internet or internal repo?
 echo 'YOUR_VAULT_PASSWORD' > /workspace/.vault_pass
-chmod 600 /workspace/.vault_pass && chown ops:ops /workspace/.vault_pass
-sudo -iu ops
+chmod 600 /workspace/.vault_pass
 cd /workspace/ansible
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
   --vault-password-file /workspace/.vault_pass

@@ -40,18 +40,17 @@ Hardware minimum:
 Provision a VM matching `docs/deployment/operation-server.md`, then:
 
 ```bash
-# SSH into the VM as root or an admin user with sudo
+# SSH into the VM, then switch to root (no extra user is created)
+sudo su -
 
-# Run the bootstrap shell script (installs Python, Ansible, creates 'ops' user, sets up vault)
-sudo -S -p '' bash ops/bootstrap-op-server.sh
+# Run bootstrap (installs Python, Ansible, sets up vault)
+bash ops/bootstrap-op-server.sh  # asks: Internet or internal repo?
 
 # Replace the generated vault password with your own
 echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
 chmod 600 /workspace/.vault_pass
-chown ops:ops /workspace/.vault_pass
 
-# Switch to ops user and run OS preparation:
-sudo -iu ops
+# Run OS preparation (still as root):
 cd $REPO_ROOT/ops/ansible
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 ```
