@@ -91,6 +91,17 @@
         msg: "Runtime sysctl: {{ (container_sysctl_result.results | default([])) | selectattr('changed') | list | length }} changed, {{ (container_sysctl_result.results | default([])) | selectattr('failed') | list | length }} failed"
       when: os_prep_log_level in ['info', 'debug']
 
+    - name: Container runtime - ensure vm.max_map_count floor (only-if-low, never lowers)
+      ansible.builtin.sysctl:
+        name: vm.max_map_count
+        value: "262144"
+        sysctl_set: yes
+        state: present
+        reload: yes
+      when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
+      register: container_maxmap_result
+      failed_when: false
+
     - name: Container runtime - install packages
       ansible.builtin.package:
         name: "{{ container_runtime_packages[container_runtime_effective][ansible_os_family] | default([]) }}"

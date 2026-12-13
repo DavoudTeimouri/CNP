@@ -3,8 +3,9 @@
 # Common prep (os-prep-common.yml) applies NO sysctl. Each os-prep-<role>.yml
 # loads its own file via vars_files / include_vars and applies it.
 # Keep values evidence-based (vendor docs / container requirements), not cargo-cult.
-# Example keys (tune per role):
-# net.ipv4.ip_forward: 1          # container hosts (Docker bridge)
-# vm.max_map_count: 262144        # JVM/search/DB-heavy roles
-# net.core.somaxconn: 4096        # connection-heavy servers/proxies
-# fs.file-max: 2097152            # FD-heavy services (pair with ulimits/LimitNOFILE)
+# Rule: omit keys whose distro default is already sufficient (e.g. modern
+# somaxconn=4096, tcp_tw_reuse=2, fs.file-max unlimited) — set only deltas.
+# Example keys (tune per role, only if default insufficient):
+# net.ipv4.ip_forward: 1          # container hosts (Docker bridge, default OFF)
+# vm.max_map_count: 262144        # ONLY-IF-LOW floor, never lower higher defaults
+# net.core.netdev_max_backlog: 250000  # burst ingress (default 1000)

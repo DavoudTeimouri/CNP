@@ -89,6 +89,17 @@
         msg: "Artifact-repository role sysctl: {{ (artifact_role_sysctl.results | default([])) | selectattr('changed') | list | length }} changed, {{ (artifact_role_sysctl.results | default([])) | selectattr('failed') | list | length }} failed"
       when: os_prep_log_level in ['info', 'debug']
 
+    - name: Artifact-repository role - ensure vm.max_map_count floor (only-if-low, never lowers)
+      ansible.builtin.sysctl:
+        name: vm.max_map_count
+        value: "262144"
+        sysctl_set: yes
+        state: present
+        reload: yes
+      when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
+      register: artifact_maxmap_result
+      failed_when: false
+
     - name: LOG - Artifact-repository role prep end
       ansible.builtin.debug:
         msg: "=== Artifact-repository role OS preparation finished on {{ inventory_hostname }} ==="

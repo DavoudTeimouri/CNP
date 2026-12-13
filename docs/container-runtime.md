@@ -42,7 +42,7 @@ What it does:
 
 1. Imports common OS prep (packages, chrony NTP-only, swap, SSH check-only — no sysctl, no SSH edits).
 2. Prompts/preset runtime, prints effective config.
-3. Applies runtime sysctl from `ops/ansible/sysctl/container-runtime.yml` (`container_sysctl`: bridge forwarding, connection queues, `vm.max_map_count`, `fs.file-max`/`nr_open`).
+3. Applies runtime sysctl from `ops/ansible/sysctl/container-runtime.yml` (`container_sysctl`: bridge forwarding + ingress backlog/port-range only — keys matching distro defaults omitted; `vm.max_map_count` floor 262144 applied only-if-low).
 4. Installs runtime packages (`container_runtime_packages[docker|podman][Debian|RedHat]`).
 5. **Docker:** renders `/etc/docker/daemon.json` (backup + prompt before overwrite), optional proxy drop-in, enables/starts service. Verify with `docker info`.
 6. **Podman:** renders `/etc/containers/registries.conf` (mirrors + insecure) and `containers.conf` (runtime/network/log). Verify with `podman info`.
