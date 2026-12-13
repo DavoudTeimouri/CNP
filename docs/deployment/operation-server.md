@@ -10,8 +10,8 @@ whole infrastructure from here. Nothing else is deployed in this step.
 |------|-------|
 | OS | Latest supported Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux |
 | CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
-| Access | root or sudo on the VM |
-| Network | Static IP or reserved DHCP, outbound to package source and target nodes |
+| Access | root via `sudo su -` (no extra user created) |
+| Network | Static IP or reserved DHCP, outbound to required repositories and target nodes (preflight-checked) |
 
 ## Required repositories (checked before anything installs)
 

@@ -5,8 +5,8 @@ Step-by-step guide for Cloud-Native Stack deployment.
 ## Prerequisites
 
 - Operation server: Ubuntu 22.04/24.04 or RHEL 8/9 / Rocky / Alma / Oracle Linux
-- Root/sudo access on operation server
-- Internet access on operation server (packages from default apt/dnf repositories)
+- Root access on operation server via `sudo su -` (no extra user created)
+- Reachable repositories on operation server — checked by bootstrap preflight before installing; Internet/default repos unless `PKG_SOURCE=internal` preset (see Package Source)
 
 ## How to Use This Repository
 
