@@ -14,9 +14,9 @@ set -euo pipefail
 readonly LOG_FILE="/var/log/op-server-bootstrap.log"
 exec > >(tee -a "${LOG_FILE}") 2>&1
 
-# 0. Sanity check: must run as root
+# 0. Sanity check: must run as root (functions not defined yet — plain echo)
 if [[ ${EUID} -ne 0 ]]; then
-  log_error "This script must be run as root or with sudo."
+  echo "[ERROR] This script must be run as root or with sudo." >&2
   exit 1
 fi
 
@@ -37,7 +37,7 @@ else
 fi
 
 STEP=0
-TOTAL_STEPS=10
+TOTAL_STEPS=13
 ERRORS=0
 WARNINGS=0
 START_TIME=$(date +%s)
@@ -161,19 +161,58 @@ fi
 
 log_info "Detected: ${OS_PRETTY}"
 
-# 2. Install base packages (from default OS repositories)
+# 2. Choose package source (Internet or internal repository)
+log_step "Choosing package source"
+PKG_SOURCE="${PKG_SOURCE:-}"
+if [[ -z "$PKG_SOURCE" ]]; then
+  if [[ -t 0 ]]; then
+    read -r -p "Package source: [1] Internet (default repos) [2] Internal repository [1]: " PKG_CHOICE
+    case "${PKG_CHOICE:-1}" in
+      2) PKG_SOURCE=internal ;;
+      *) PKG_SOURCE=internet ;;
+    esac
+  else
+    PKG_SOURCE=internet
+  fi
+fi
+
+INTERNAL_MIRROR_URL="${INTERNAL_MIRROR_URL:-}"
+if [[ "$PKG_SOURCE" == "internal" ]]; then
+  if [[ -z "$INTERNAL_MIRROR_URL" && -t 0 ]]; then
+    read -r -p "Internal repository base URL (e.g. http://nexus.example.com/repository): " INTERNAL_MIRROR_URL
+  fi
+  if [[ -z "$INTERNAL_MIRROR_URL" ]]; then
+    log_error "Internal source selected but INTERNAL_MIRROR_URL is empty. Set it and re-run."
+    exit 1
+  fi
+  case "$OS_ID" in
+    ubuntu|debian)
+      cp -a /etc/apt/sources.list "/etc/apt/sources.list.bak.$(date +%s)" 2>/dev/null || true
+      echo "deb [trusted=yes] ${INTERNAL_MIRROR_URL%/} ${VERSION_CODENAME:-noble} main restricted universe multiverse" > /etc/apt/sources.list.d/cnp-internal.list
+      ;;
+    rhel|rocky|almalinux|centos|fedora|ol)
+      cp -a /etc/yum.repos.d "/etc/yum.repos.d.bak.$(date +%s)" 2>/dev/null || true
+      printf '[cnp-internal]\nname=CNP Internal Repository\nbaseurl=%s\nenabled=1\ngpgcheck=0\n' "${INTERNAL_MIRROR_URL%/}" > /etc/yum.repos.d/cnp-internal.repo
+      ;;
+  esac
+  log_warn "Packages will use internal repository: ${INTERNAL_MIRROR_URL} (revert: remove cnp-internal source files)"
+else
+  log_info "Package source: Internet (default ${OS_ID} repositories)"
+fi
+
+# 3. Install base packages (from chosen source)
 log_step "Installing base packages"
 case "$OS_ID" in
   ubuntu|debian)
     run_cmd "apt-get update" apt-get update -y
     run_cmd "Install base packages" apt-get install -y \
       python3 python3-pip python3-venv git vim tmux htop curl wget jq \
-      bash-completion sudo squid yq nginx podman cephadm ceph-common
+      bash-completion sudo squid yq nginx podman
     ;;
-  rhel|rocky|almalinux|centos|fedora)
+  rhel|rocky|almalinux|centos|fedora|ol)
     run_cmd "Install base packages" dnf install -y \
       python3 python3-pip git vim tmux htop curl wget jq bash-completion \
-      sudo squid yq nginx podman cephadm ceph-common
+      sudo squid yq nginx podman
     ;;
   *)
     log_error "Unsupported OS: ${OS_ID}"
@@ -196,7 +235,7 @@ log_step "Creating ops user"
 if ! id ops &>/dev/null; then
   case "$OS_ID" in
     ubuntu|debian) useradd -m -s /bin/bash -G sudo ops ;;
-    rhel|rocky|almalinux|centos|fedora) useradd -m -s /bin/bash -G wheel ops ;;
+    rhel|rocky|almalinux|centos|fedora|ol) useradd -m -s /bin/bash -G wheel ops ;;
   esac
   log_success "ops user created"
 else
@@ -210,9 +249,9 @@ visudo -cf /etc/sudoers.d/ops
 
 # 6. Create workspace directory structure
 log_step "Creating workspace directory structure"
-mkdir -p /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups
+mkdir -p /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups /workspace/scripts
 chown -R ops:ops /workspace
-chmod 755 /workspace /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups
+chmod 755 /workspace /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups /workspace/scripts
 
 # 7. Configure git for ops user
 log_step "Configuring git for ops user"

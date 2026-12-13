@@ -61,26 +61,15 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file 
 Create `inventory.yml` at repo root with your target hosts:
 
 ```yaml
+---
 all:
   children:
-    control_plane:
+    operation_server:
       hosts:
-        cp-01:
-          ansible_host: 10.0.0.10
-    workers:
-      hosts:
-        worker-01:
-          ansible_host: 10.0.0.20
-        worker-02:
-          ansible_host: 10.0.0.21
-    registry:
-      hosts:
-        registry-server:
-          ansible_host: 10.0.0.30
-    load_balancer:
-      hosts:
-        lb-01:
-          ansible_host: 10.0.0.70
+        op-server:
+          ansible_host: 127.0.0.1
+          ansible_connection: local
+    # target servers — add as you prepare them
 ```
 
 ### Vault

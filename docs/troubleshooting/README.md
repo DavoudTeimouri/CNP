@@ -1,127 +1,51 @@
 # Troubleshooting
 
-Common issues and fixes for the Cloud-Native Stack.
+Step 0 scope only: Operation Server bootstrap and OS preparation.
 
-## Index
+## Bootstrap fails: "externally-managed-environment" (PEP 668)
 
-1. [Cluster Connectivity](#cluster-connectivity)
-2. [Pod Scheduling](#pod-scheduling)
-3. [Networking](#networking)
-4. [Observability Gaps](#observability-gaps)
+Fix is already in `ops/bootstrap-op-server.sh`:
 
----
-
-## Cluster Connectivity
-
-### Symptom: `kubectl` cannot reach API server
-
-**Check:**
 ```bash
-kubectl cluster-info
-curl -k https://<cp-ip>:6443/healthz
+pip3 install --break-system-packages 'ansible-core==2.17.4' 'ansible==10.6.0'
 ```
 
-**Fix:**
-- Verify kubeconfig points to correct API server IP
-- Check firewall allows 6443 from client CIDR
-- Verify API server pod is running: `kubectl get pods -n kube-system | grep kube-apiserver`
+If you see this on a manual run, use a venv instead:
+`python3 -m venv /workspace/venv && /workspace/venv/bin/pip install ansible`.
 
-### Symptom: Node NotReady
+## Bootstrap fails: unsupported OS
 
-**Check:**
+Supported: Ubuntu/Debian (`apt`), RHEL/Rocky/AlmaLinux/CentOS/Fedora/Oracle Linux (`dnf`, ID `ol`).
+Check `/etc/os-release` — `ID` must match one of those.
+
+## Package source problems
+
+- Internal repo: bootstrap asks `[1] Internet [2] Internal`. Non-interactive runs default to Internet.
+- Set without prompt: `PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/`
+- Revert: delete `/etc/apt/sources.list.d/cnp-internal.list` or `/etc/yum.repos.d/cnp-internal.repo`, restore `.bak.<ts>` copy.
+
+## SSH / Ansible cannot connect
+
 ```bash
-kubectl get nodes
-kubectl describe node <node>
-journalctl -u kubelet -f
+# From operation server as ops user:
+sudo -u ops cat /home/ops/.ssh/id_ed25519.pub
+# Copy that key into ~/.ssh/authorized_keys on target (chmod 600)
+
+ansible -i inventory.yml all -m ping --vault-password-file /workspace/.vault_pass
 ```
 
-**Fix:**
-- Restart kubelet: `systemctl restart kubelet`
-- Verify container runtime (containerd/docker) is running
-- Check disk space: `df -h`
+## Vault
 
----
-
-## Pod Scheduling
-
-### Symptom: Pod stuck in Pending
-
-**Check:**
 ```bash
-kubectl describe pod <pod-name>
-kubectl get events --sort-by=.metadata.creationTimestamp
+ls -l /workspace/.vault_pass   # must be 600, owned by ops
+echo 'YOUR_PASSWORD' > /workspace/.vault_pass
+chmod 600 /workspace/.vault_pass && chown ops:ops /workspace/.vault_pass
 ```
 
-**Common causes:**
-- Insufficient CPU/memory on nodes
-- Node selector / affinity mismatch
-- Taint/toleration mismatch
-- PersistentVolumeClaim not bound
+## Logs
 
-**Fix:**
-- Add nodes or scale down other workloads
-- Fix pod spec labels/tolerations
-- Provision the requested storage class
-
----
-
-## Networking
-
-### Symptom: Pod cannot reach service
-
-**Check:**
 ```bash
-kubectl get svc -n <ns>
-kubectl get endpoints <svc-name> -n <ns>
-kubectl exec <pod> -- curl <svc-ip>:<port>
+tail -f /var/log/op-server-bootstrap.log
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  -e os_prep_log_level=debug --vault-password-file /workspace/.vault_pass
 ```
-
-**Fix:**
-- Verify kube-proxy daemonset is running
-- Check CNI plugin status: `kubectl get daemonset -n kube-system | grep calico` (or flannel/cilium)
-- Verify pod CIDR routes exist on nodes
-
-### Symptom: DNS resolution fails
-
-**Check:**
-```bash
-kubectl exec <pod> -- nslookup kubernetes.default
-kubectl get pods -n kube-system | grep coredns
-```
-
-**Fix:**
-- Restart CoreDNS: `kubectl rollout restart deployment/coredns -n kube-system`
-- Verify upstream DNS in `/etc/resolv.conf` on nodes
-
----
-
-## Observability Gaps
-
-### Symptom: No metrics in Prometheus
-
-**Check:**
-```bash
-kubectl get servicemonitors -A
-kubectl get podmonitors -A
-kubectl get pods -n monitoring | grep prometheus
-```
-
-**Fix:**
-- Deploy Prometheus Operator / kube-prometheus-stack
-- Add ServiceMonitor annotations to services
-- Verify scrape targets: `http://<prometheus>:9090/targets`
-
-### Symptom: No logs
-
-**Check:**
-```bash
-kubectl logs <pod-name> -n <ns>
-kubectl get daemonset -n kube-system | grep fluentd
-```
-
-**Fix:**
-- Deploy EFK / Loki stack
-- Verify node has container runtime log access
-- Check log rotation settings
-
----

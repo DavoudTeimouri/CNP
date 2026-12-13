@@ -56,7 +56,7 @@ os_prep_update_reboot: false      # if true, reboot after kernel updates
 os_prep_update_exclude: []        # packages to exclude from update
 
 # Role-based customization (new host / new role onboarding)
-os_prep_role: ""                  # control_plane|worker|registry|load_balancer|ceph|monitoring
+os_prep_role: ""                  # any role name defined in os_prep_role_* maps below
 os_prep_new_host_setup: false     # if true, run role-specific setup
 os_prep_new_host_role: "{{ os_prep_role }}"
 os_prep_role_packages: {}         # { role_name: [package1, package2] }
@@ -74,45 +74,3 @@ os_prep_config_overwrite: "{{ os_prep_config_overwrite | default('prompt') }}"
 # os_prep_ssh_key_path:
 # os_prep_vault_password:
 
-# Log Server Configuration — Centralized log aggregation
-# Supported log_server_type: elk, seq, splunk, fluentd, none
-log_server_type: "none"
-log_forwarder: "filebeat"
-log_forwarder_version: "8.x"
-
-# ELK / Logstash connection
-log_elk_host: "{{ log_elk_host | default('elk.example.com') }}"
-log_elk_port: "{{ log_elk_port | default(9200) }}"
-log_elk_ssl: "{{ log_elk_ssl | default(true) }}"
-log_elk_username: "{{ log_elk_username | default('logstash') }}"
-log_elk_password: "{{ log_elk_password | default('changeme') }}"
-
-# Seq connection
-log_seq_host: "{{ log_seq_host | default('seq.example.com') }}"
-log_seq_port: "{{ log_seq_port | default(5341) }}"
-
-# Splunk HEC connection
-log_splunk_hec_host: "{{ log_splunk_hec_host | default('splunk.example.com') }}"
-log_splunk_hec_port: "{{ log_splunk_hec_port | default(8088) }}"
-log_splunk_hec_token: "{{ log_splunk_hec_token | default('') }}"
-
-# TLS certs (encrypted via ansible-vault; never committed)
-log_elk_ca_cert: "{{ log_elk_ca_cert | default('/etc/ssl/certs/ca.crt') }}"
-log_elk_client_cert: "{{ log_elk_client_cert | default('/etc/ssl/certs/client.crt') }}"
-log_elk_client_key: "{{ log_elk_client_key | default('/etc/ssl/certs/client.key') }}"
-
-# Log paths per component (all overridable per environment)
-log_nginx_access_path: "{{ log_nginx_access_path | default('/var/log/nginx/access.log') }}"
-log_nginx_error_path: "{{ log_nginx_error_path | default('/var/log/nginx/error.log') }}"
-log_keepalived_path: "{{ log_keepalived_path | default('/var/log/keepalived/keepalived.log') }}"
-log_haproxy_path: "{{ log_haproxy_path | default('/var/log/haproxy.log') }}"
-log_docker_path: "{{ log_docker_path | default('/var/log/docker') }}"
-
-# Filebeat config dirs
-fb_conf_dir: "{{ fb_conf_dir | default('/etc/filebeat') }}"
-fb_log_dir: "{{ fb_log_dir | default('/var/log/filebeat') }}"
-
-# Custom tags / env (all overridable)
-log_elastic_apptags: "{{ log_elastic_apptags | default('cnp,op-server') }}"
-log_elastic_env: "{{ log_elastic_env | default('offline') }}"
-log_elastic_cluster: "{{ log_elastic_cluster | default('cnp') }}"

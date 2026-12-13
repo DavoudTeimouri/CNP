@@ -1,91 +1,92 @@
-# Prepare Operation Server
+# Prepare Operation Server (Step 0)
 
-The operation server (control node) runs all Ansible playbooks that prepare and manage the Cloud-Native Stack. Everything runs from here; target nodes are managed over SSH.
+Operation Server = control node. Everything runs from here. It prepares
+target servers over SSH with Ansible, and installs/configures/upgrades
+whole infrastructure from here. Nothing else is deployed in this step.
 
-## Hardware requirements
+## Requirements
 
-| Resource | Minimum | Recommended | Notes |
-|---|---|---|---|
-| CPU | 2 vCPU | 4+ vCPU | Ansible runs, parallel task forks |
-| RAM | 4 GB | 8+ GB | Control-node memory + collection caches + fact gathering |
-| Disk | 20 GB | 50+ GB | OS + repo clone + playbooks + logs + backups |
-| Network | 1 Gbps | 10 Gbps | Low latency to all managed nodes |
+| Item | Value |
+|------|-------|
+| OS | Latest supported Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux |
+| CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
+| Access | root or sudo on the VM |
+| Network | Static IP or reserved DHCP, outbound to package source and target nodes |
 
-## Software requirements
+## Package source (asked during bootstrap)
 
-- **OS:** Ubuntu 22.04/24.04 LTS, RHEL 9, Rocky Linux 9, AlmaLinux 9
-- **Python:** 3.10+
-- **Ansible:** 2.17+ (core), installed via `pip` for latest stable
-- **Git:** 2.30+
-- **SSH client:** OpenSSH 8+
-- **Optional:** podman/docker for container-based tooling
+Bootstrap asks:
 
-## Network requirements
+```text
+Package source: [1] Internet (default repos) [2] Internal repository [1]:
+```
 
-- Static IP or reserved DHCP lease
-- DNS-resolvable hostname
-- Outbound internet (Ansible Galaxy, package repos, container images)
-- Inbound SSH (port 22) from admin workstation CIDR
-- Outbound SSH (port 22) to all target nodes
+- **Internet:** default apt/dnf repositories. Non-interactive runs default to Internet.
+- **Internal:** prompts for base URL, writes `cnp-internal` apt source or dnf repo (originals backed up with timestamp). Revert = delete the `cnp-internal` source file.
+- Override without prompt: `PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/` before running.
 
-## Security requirements
-
-- Dedicated `ops` user with passwordless `sudo`
-- SSH key pair (ed25519) for `ops` user; public key distributed to all target nodes
-- `ansible-vault` password file at `/workspace/.vault_pass` (`chmod 600`), never committed
-- Firewall: allow SSH in from admin CIDR, allow outbound to target CIDRs
-
-## Directory layout (created by `ops/bootstrap-op-server.sh`)
+## Workspace (all files live here)
 
 ```text
 /workspace/
-├── ansible/             # This repo clone (playbooks, vars, vault)
-├── playbooks/           # Additional playbooks
-├── inventory/           # Inventory files (static or generated)
-└── backups/             # Vault backups, etcd snapshots, etc.
+├── .vault_pass          # vault password, chmod 600, never committed
+├── ansible/             # this repo clone
+├── playbooks/           # local playbooks
+├── inventory/           # inventory files
+├── backups/             # config backups / revert copies
+└── scripts/             # helper scripts
 ```
 
-## Quick start
+## Run
 
 ```bash
-# 1. Provision a VM matching the specs above
-# 2. SSH in as root or an admin user with sudo
-
-# 3. Clone this repo onto the operation server
-git clone git@github.com:DavoudTeimouri/CNP.git /workspace/ansible
-cd /workspace/ansible
-
-# 4. Run operation server preparation (as root / with sudo)
+# as root / sudo on fresh VM
 sudo bash ops/bootstrap-op-server.sh
 
-# 5. Switch to ops user
+# replace generated vault password
+echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
+chmod 600 /workspace/.vault_pass && chown ops:ops /workspace/.vault_pass
+
+# as ops user: OS prep (Operation Server itself)
 sudo -iu ops
 cd /workspace/ansible
-
-# 6. Run OS preparation on all target nodes
-ansible-playbook -i ../inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
-
-# 7. Proceed to Cloud-Native Stack deployment docs
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  --vault-password-file /workspace/.vault_pass
 ```
 
-## What `ops/bootstrap-op-server.sh` does
+## What bootstrap does (13 steps)
 
-1. Detects OS (Ubuntu/Debian or RHEL/Rocky/Alma/CentOS/Fedora)
-2. Installs base packages (`python3`, `pip`, `git`, `vim`, `tmux`, `htop`, `curl`, `wget`, `jq`, `yq`, `bash-completion`, `sudo`)
-3. Installs Ansible via pip (`ansible-core>=2.17`, `ansible>=10`)
-4. Installs Ansible Galaxy collection `community.general`
-5. Creates `ops` user with passwordless sudo (`wheel` on RHEL, `sudo` on Debian)
-6. Hardens sudoers (`/etc/sudoers.d/ops`, validated with `visudo`)
-7. Creates `/workspace` directory structure owned by `ops`
-8. Configures git for `ops` user
-9. Generates ed25519 SSH key for `ops` user (if missing)
-10. Creates `/workspace/.vault_pass` (`chmod 600`, owned by ops)
-11. Hardens SSH (`PermitRootLogin no`, `PasswordAuthentication no`, reloads sshd)
-12. Clones this repo into `/workspace/ansible`
+1. Detect OS (Ubuntu/Debian or RHEL/Rocky/Alma/CentOS/Fedora/Oracle `ol`)
+2. Choose package source (Internet or internal repository)
+3. Install base packages from chosen source
+4. Install Ansible via pip (`--break-system-packages`, PEP 668)
+5. Install `community.general` collection
+6. Create `ops` user + passwordless sudo (`sudo` group on Debian, `wheel` on RHEL-family)
+7. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `ops`
+8. Configure git for `ops`
+9. Generate ed25519 SSH key for `ops` (public key shown — distribute to targets)
+10. Create `/workspace/.vault_pass` (asks before overwrite)
+11. Harden SSH (asks before overwrite, timestamped backup first)
+12. Clone repo to `/workspace/ansible` if missing
+13. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
 
-## Variables
+Every step: logged, `failed_when: false` pattern in playbooks, config
+overwrite prompts, timestamped backups. Revert = restore backup file,
+or delete `cnp-internal` source / restore `.bak.*` config.
 
-All settings live in `ops/ansible/vars/main.yml`. Add to vault:
+## Prepare other servers by role
 
-- `os_prep_ssh_user` — ssh user for target nodes
-- `os_prep_ssh_key_path` — private key path on operation server
+```bash
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  -e os_prep_role=worker -e os_prep_new_host_setup=true \
+  --vault-password-file /workspace/.vault_pass
+```
+
+Role packages/services/sysctl from `ops/ansible/vars/main.yml`:
+`os_prep_role_packages`, `os_prep_role_services_enable`, `os_prep_role_sysctl`.
+
+## Distros supported
+
+Ubuntu/Debian (`apt`), RHEL/Rocky/AlmaLinux/CentOS/Fedora/Oracle Linux (`dnf`).
+Playbooks use `ansible_os_family` + `ansible_pkg_mgr`. No distro-specific
+paths beyond that.

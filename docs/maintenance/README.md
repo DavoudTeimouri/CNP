@@ -1,110 +1,53 @@
 # Maintenance
 
-Upgrades, patches and backups for the Cloud-Native Stack.
+Step 0 scope only: Operation Server and OS-prepared servers.
 
-## Index
+## Operation Server
 
-1. [Cluster Upgrades](#cluster-upgrades)
-2. [Component Patches](#component-patches)
-3. [Backup and Restore](#backup-and-restore)
-4. [Certificate Rotation](#certificate-rotation)
-
----
-
-## Cluster Upgrades
-
-### Upgrade Kubernetes version
-
-1. Drain control plane nodes one at a time
-2. Upgrade kubelet/kubeadm on control plane
-3. Upgrade etcd
-4. Upgrade worker nodes one at a time
-5. Uncordon and verify
+### Update bootstrap tools
 
 ```bash
-kubectl drain <node> --ignore-daemonsets
-# run upgrade commands
-kubectl uncordon <node>
-kubectl get nodes
+sudo bash ops/bootstrap-op-server.sh
+# Re-run is safe: existing vault/SSH configs prompt before overwrite,
+# timestamped backups (.bak.<ts>) are kept for revert.
 ```
 
-### Upgrade CNI / CSI
+### Upgrade Ansible
 
 ```bash
-kubectl apply -f manifests/cni/
-kubectl rollout status daemonset/calico-node -n kube-system
+sudo -iu ops
+pip3 install --upgrade 'ansible-core==2.17.4' 'ansible==10.6.0' --break-system-packages
+ansible-galaxy collection install community.general --force
 ```
 
----
-
-## Component Patches
-
-### OS package updates
+### Backup / revert
 
 ```bash
-ansible-playbook -i inventory.yml -m package -a "name='*' state=latest" all --vault-password-file /workspace/.vault_pass
-# Reboot if kernel updated
-ansible-playbook -i inventory.yml -m reboot all --vault-password-file /workspace/.vault_pass
+# Config backups created by bootstrap:
+ls /etc/ssh/sshd_config.bak.* /etc/apt/sources.list.bak.* 2>/dev/null
+ls /etc/yum.repos.d.bak.* 2>/dev/null
+
+# Revert internal-repo config:
+sudo rm -f /etc/apt/sources.list.d/cnp-internal.list /etc/yum.repos.d/cnp-internal.repo
+
+# Vault password lives outside repo:
+ls -l /workspace/.vault_pass   # chmod 600, owned by ops
+cp -a /workspace/backups/ /workspace/backups.prev/
 ```
 
-### Container image updates
+## Target servers (OS prep)
 
 ```bash
-kubectl set image deployment/my-app my-app=registry.example.com/my-app:v2
-kubectl rollout status deployment/my-app
+# Re-run generic OS prep; config overwrite prompts protect existing files
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  --vault-password-file /workspace/.vault_pass
+
+# Role-specific packages/services/sysctl
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  -e os_prep_role=<role> -e os_prep_new_host_setup=true \
+  --vault-password-file /workspace/.vault_pass
 ```
 
----
+## Not in scope yet
 
-## Backup and Restore
-
-### Etcd backup
-
-```bash
-ETCDCTL_API=3 etcdctl snapshot save /workspace/backups/etcd-snapshot-$(date +%F).db \
-  --endpoints=https://127.0.0.1:2379 \
-  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
-  --cert=/etc/kubernetes/pki/etcd/server.crt \
-  --key=/etc/kubernetes/pki/etcd/server.key
-```
-
-### Persistent volume backup
-
-Use Velero or cloud snapshots:
-
-```bash
-velero backup create cluster-backup --include-namespaces default,kube-system
-```
-
-### Restore
-
-```bash
-ETCDCTL_API=3 etcdctl snapshot restore /workspace/backups/etcd-snapshot.db
-velero restore create --from-backup cluster-backup
-```
-
----
-
-## Certificate Rotation
-
-### Rotate Kubernetes certificates
-
-```bash
-kubeadm certs renew all
-systemctl restart kubelet
-```
-
-### Rotate etcd certificates
-
-```bash
-kubeadm certs renew etcd-ca
-systemctl restart etcd
-```
-
-### Verify expiry
-
-```bash
-kubeadm certs check-expiration
-```
-
----
+Cluster upgrades, certificate rotation, workload scaling — added in later steps once infrastructure playbooks exist.

@@ -1,113 +1,35 @@
 # Management
 
-Day-2 operations for the Cloud-Native Stack.
+Step 0 scope only: running the Operation Server and preparing servers by role.
 
-## Index
-
-1. [Scaling](#scaling)
-2. [Configuration Changes](#configuration-changes)
-3. [Access Control](#access-control)
-4. [Incident Response](#incident-response)
-
----
-
-## Scaling
-
-### Add a worker node
-
-1. Prepare the OS: `ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --limit worker-new --vault-password-file /workspace/.vault_pass`
-2. Add `worker-new` to `inventory.yml` under `workers`
-3. Run the join playbook: `ansible-playbook -i inventory.yml ops/ansible/join-node.yml --limit worker-new --vault-password-file /workspace/.vault_pass`
-4. Verify: `kubectl get nodes | grep worker-new`
-
-### Scale workloads
+## Daily flow
 
 ```bash
-kubectl scale deployment my-app --replicas=5
-kubectl autoscale deployment my-app --min=3 --max=10 --cpu-percent=70
+sudo -iu ops
+cd /workspace/ansible
+
+# Prepare / re-prepare a server (OS level)
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  --vault-password-file /workspace/.vault_pass
+
+# Prepare a new server with a role
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+  -e os_prep_role=<role> -e os_prep_new_host_setup=true \
+  --vault-password-file /workspace/.vault_pass
 ```
 
-### Drain a node (maintenance)
+## Add a server
 
-```bash
-kubectl drain node-name --ignore-daemonsets --delete-emptydir-data
-kubectl uncordon node-name
-```
+1. Provision VM (enterprise distro: Ubuntu, Oracle Linux, RHEL, Rocky, AlmaLinux).
+2. Add host to `inventory.yml`.
+3. Distribute ops public key: `sudo -u ops cat /home/ops/.ssh/id_ed25519.pub` → target `~/.ssh/authorized_keys`.
+4. Run OS prep above (role vars in `ops/ansible/vars/main.yml`: `os_prep_role_packages`, `os_prep_role_services_enable`, `os_prep_role_sysctl`).
 
----
+## Configuration changes
 
-## Configuration Changes
+Edit `ops/ansible/vars/main.yml`, re-run `os-prep.yml`. Config files prompt
+before overwrite (`os_prep_config_overwrite=prompt|yes|no`); backups are kept.
 
-### Update cluster-wide settings
+## Not in scope yet
 
-Edit `ops/ansible/vars/main.yml`, then re-run the relevant playbook:
-
-```bash
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
-```
-
-### Update kubelet settings
-
-```bash
-kubectl patch daemonset kube-proxy -n kube-system --patch '{"spec":{"template":{"spec":{"containers":[{"name":"kube-proxy","args":["--feature-gates=SomeFeature=true"]}]}}}}'
-```
-
-### ConfigMap / Secret changes
-
-```bash
-kubectl apply -f configmaps/
-kubectl rollout restart deployment/my-app
-```
-
----
-
-## Access Control
-
-### Create a service account
-
-```bash
-kubectl create serviceaccount ci-deployer -n default
-kubectl create token ci-deployer
-```
-
-### RBAC roles
-
-```bash
-kubectl create role pod-reader --verb=get,list,watch --resource=pods -n default
-kubectl create rolebinding pod-reader-binding --role=pod-reader --serviceaccount=default:ci-deployer -n default
-```
-
-### SSH access
-
-Target nodes use `os_prep_ssh_user` (from vault). Public keys are distributed by `ops/bootstrap-op-server.sh`.
-
----
-
-## Incident Response
-
-### Node down
-
-```bash
-kubectl get nodes
-kubectl describe node <node-name>
-kubectl cordon <node-name>
-kubectl drain <node-name>
-```
-
-### Pod crash loop
-
-```bash
-kubectl get pods -A | grep CrashLoop
-kubectl logs <pod-name> -n <namespace> --previous
-kubectl describe pod <pod-name> -n <namespace>
-```
-
-### Etcd unhealthy
-
-```bash
-kubectl get componentstatuses
-# or check etcd pods directly
-kubectl get pods -n kube-system | grep etcd
-```
-
----
+Scaling, workload changes, RBAC, incident runbooks for clusters — later steps.
