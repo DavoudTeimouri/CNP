@@ -31,7 +31,7 @@ Role wrapper imports `os-prep-common.yml` first, then applies registry-role extr
 
 Artifact-repository sysctl (researched for Docker-Compose registry/proxy hosts): bridge/ip forwarding (`net.ipv4.ip_forward`, `bridge-nf-call-*`) for container networking; connection queues (`net.core.somaxconn`, `tcp_max_syn_backlog`, port range, `netdev_max_backlog`) for push/pull bursts; `vm.max_map_count=262144`, `fs.file-max`/`fs.nr_open` for Java/Postgres/Redis file+map pressure; `vm.swappiness=10`, `vm.overcommit_memory=1` for cache/DB stability.
 
-Deploy playbook re-checks role requirements before installing: free disk ≥ `artifact_min_free_gb` (default 100 GB), artifact ports free, and checks container runtime is present (does not install it ad hoc — prepare first with [Container Runtime Preparation](container-runtime.md): `os-prep-container-runtime.yml -e container_runtime=docker|podman` with your bridge/pool/mirrors/insecure registries).
+Deploy playbook prints a disk **recommendation** (`artifact_min_free_gb`, default 100 GB — informational only, never blocks deploy), checks artifact ports free, and checks container runtime is present (does not install it ad hoc — prepare first with [Container Runtime Preparation](container-runtime.md): `os-prep-container-runtime.yml -e container_runtime=docker|podman` with your bridge/pool/mirrors/insecure registries).
 
 ## Host layout and volumes
 
@@ -82,7 +82,17 @@ ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact
   --vault-password-file /workspace/.vault_pass
 ```
 
-Images are **pinned, never floating `latest` by default** — defaults recommend latest stable at authoring time (`harbor_version=2.13.2`, `nexus_version=3.70.1`); set your own with `-e`. Compose files are templated to `{{ artifact_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
+Images are **user-chosen versions — default `latest`, never forced**. Playbook prompts for the version (press Enter for `latest`, or type a supported version like `2.13.2`); preset with `-e harbor_version=latest|2.13.2` / `-e nexus_version=latest|3.70.1` to skip asking. Harbor tags render as `latest` or `v<x.y.z>` automatically. Compose files are templated to `{{ artifact_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
+
+### Supported versions (kept updated here)
+
+| Manager | Variable | Default | Supported (tested/known) |
+|---------|----------|---------|--------------------------|
+| Harbor | `harbor_version` | `latest` | `latest`, `2.13.2`, `2.13.1`, `2.12.x`, `2.11.x` |
+| Nexus | `nexus_version` | `latest` | `latest`, `3.70.1`, `3.69.x`, `3.68.x` |
+| Squid | OS package | distro | distro repo version (no pin) |
+
+Update this table whenever defaults or tested pins change. `latest` floats — pin explicitly for reproducible deploys.
 
 **First install without an artifact repository (chicken-and-egg):** the manager's own images must come from somewhere before any registry exists. Two supported ways:
 

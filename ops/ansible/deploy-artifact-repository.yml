@@ -5,7 +5,7 @@
 #   ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
 #     --vault-password-file /workspace/.vault_pass
 #   # preset choice + versions (no prompt):
-#   ansible-playbook ... -e artifact_manager=harbor -e harbor_version=2.13.2
+#   ansible-playbook ... -e artifact_manager=harbor -e harbor_version=latest
 
 - name: Deploy Internal Repository / Artifact Repository Manager
   hosts: all
@@ -32,6 +32,30 @@
       register: artifact_choice_prompt
       failed_when: false
 
+    - name: Artifact - prompt user for image version (manager-specific)
+      ansible.builtin.pause:
+        prompt: "Harbor version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 2.13.2): "
+      when:
+        - artifact_manager_choice == 'prompt'
+        - harbor_version == 'latest'
+      register: artifact_harbor_version_prompt
+      failed_when: false
+
+    - name: Artifact - prompt user for Nexus version
+      ansible.builtin.pause:
+        prompt: "Nexus version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 3.70.1): "
+      when:
+        - artifact_manager_choice == 'prompt'
+        - nexus_version == 'latest'
+      register: artifact_nexus_version_prompt
+      failed_when: false
+
+    - name: Artifact - resolve version overrides from prompts
+      ansible.builtin.set_fact:
+        harbor_version_effective: "{{ (artifact_harbor_version_prompt.user_input | default('') | string | trim) or harbor_version }}"
+        nexus_version_effective: "{{ (artifact_nexus_version_prompt.user_input | default('') | string | trim) or nexus_version }}"
+      failed_when: false
+
     - name: Artifact - resolve choice
       ansible.builtin.set_fact:
         artifact_manager_effective: >-
@@ -50,7 +74,7 @@
         path: "{{ item }}"
       loop:
         - "{{ artifact_offline_tar }}"
-        - "{{ artifact_offline_dir | default(artifact_data_root + '/' + artifact_manager_effective + '/images', true) }}/{{ artifact_manager_effective }}-{{ harbor_version if artifact_manager_effective == 'harbor' else nexus_version }}.tar"
+        - "{{ artifact_offline_dir | default(artifact_data_root + '/' + artifact_manager_effective + '/images', true) }}/{{ artifact_manager_effective }}-{{ harbor_version_effective if artifact_manager_effective == 'harbor' else nexus_version_effective }}.tar"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
         - artifact_image_source in ['offline', 'auto']
@@ -73,7 +97,7 @@
           Image source={{ artifact_image_source_effective }};
           offline_tar={{ artifact_offline_tar_found | default('none') }};
           chicken-and-egg: first manager install needs Internet OR a pre-exported tar
-          (docker save ... -o {{ artifact_manager_effective }}-{{ harbor_version if artifact_manager_effective == 'harbor' else nexus_version }}.tar
+          (docker save ... -o {{ artifact_manager_effective }}-{{ harbor_version_effective if artifact_manager_effective == 'harbor' else nexus_version_effective }}.tar
           on a connected machine, copy to controller, replay with artifact_image_source=offline)
       when: artifact_manager_effective in ['harbor', 'nexus']
 
@@ -82,8 +106,8 @@
         msg: >-
           Artifact manager={{ artifact_manager_effective }};
           hostname={{ artifact_hostname }}; ports http={{ artifact_http_port }} https={{ artifact_https_port }};
-          data_root={{ artifact_data_root }}; min_free_gb={{ artifact_min_free_gb }};
-          harbor_version={{ harbor_version }}; nexus_version={{ nexus_version }};
+          data_root={{ artifact_data_root }}; recommended_free_gb={{ artifact_min_free_gb }} (recommendation only);
+          harbor_version={{ harbor_version_effective }}; nexus_version={{ nexus_version_effective }};
           squid_http_port={{ squid_http_port }} squid_cache_gb={{ squid_cache_gb }};
           config_overwrite={{ artifact_config_overwrite }};
           upstreams={{ artifact_upstreams | map(attribute='name') | join(',') }}
@@ -117,36 +141,22 @@
         msg: "Artifact choice: {{ artifact_manager_effective }}{{ ' - FAILED' if artifact_choice_result.failed | default(false) else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
-    # ----- Role requirements check (Step 2 of the request) -----
-    - name: Artifact - check free disk space
+    # ----- Role recommendation (informational only — never blocks deploy) -----
+    - name: Artifact - gather free disk space (recommendation only)
       ansible.builtin.setup:
         gather_subset:
           - hardware
       register: artifact_facts_result
       failed_when: false
 
-    - name: Artifact - assert free disk
-      ansible.builtin.assert:
-        that:
-          - "(ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_available') | first | default(0) | int) >= (artifact_min_free_gb | int) * 1000000000"
-        fail_msg: "Not enough free space for artifact data (need {{ artifact_min_free_gb }} GB on /). Free space or enlarge disk."
-        success_msg: "Free disk OK for artifact repository (need {{ artifact_min_free_gb }} GB)"
-      register: artifact_disk_result
-      failed_when: false
-
-    - name: LOG - Artifact disk check result
+    - name: LOG - Artifact disk recommendation (not enforced)
       ansible.builtin.debug:
-        msg: "Artifact disk check: {{ 'ok' if artifact_disk_result is succeeded else 'FAILED - ' + (artifact_disk_result.msg | default('insufficient space')) }}"
+        msg: >-
+          RECOMMENDATION (not enforced): free disk on / is
+          {{ ((ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_available') | first | default(0) | int) / 1000000000) | round(1) }} GB;
+          recommended ≥ {{ artifact_min_free_gb }} GB for artifact data.
+          Deploy continues regardless — enlarge disk if images/data will exceed this.
       when: os_prep_log_level in ['info', 'debug']
-
-    - name: Artifact - fail fast when disk check failed
-      ansible.builtin.fail:
-        msg: "{{ artifact_disk_result.msg | default('Insufficient free disk for artifact repository') }}"
-      when:
-        - artifact_disk_result is failed
-        - os_prep_fail_fast | bool
-      register: artifact_disk_fail_result
-      failed_when: false
 
     - name: Artifact - check required ports free
       ansible.builtin.wait_for:
@@ -308,7 +318,7 @@
 
     - name: Artifact - fail fast on offline load failure
       ansible.builtin.fail:
-        msg: "Offline docker load failed. Re-export tarball with matching pinned tags: docker save <images:{{ artifact_manager_effective }} version> -o {{ artifact_manager_effective }}-{{ harbor_version if artifact_manager_effective == 'harbor' else nexus_version }}.tar"
+        msg: "Offline docker load failed. Re-export tarball with matching pinned tags: docker save <images:{{ artifact_manager_effective }} version> -o {{ artifact_manager_effective }}-{{ harbor_version_effective if artifact_manager_effective == 'harbor' else nexus_version_effective }}.tar"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
         - artifact_image_source_effective == 'offline'

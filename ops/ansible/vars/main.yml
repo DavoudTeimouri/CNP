@@ -84,7 +84,7 @@ artifact_admin_user: "admin"
 artifact_admin_password: ""   # set in vault only (-e or vault.yml); never commit a real value
 artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus/Squid
 artifact_tls_key: ""
-artifact_min_free_gb: 100      # preflight: required free space on artifact_data_root filesystem
+artifact_min_free_gb: 100      # recommendation only (printed, never enforced)
 artifact_upstreams:            # taught in post-deploy guide; grows during project
   - name: dockerhub
     url: "https://registry-1.docker.io"
@@ -128,8 +128,8 @@ container_runtime_packages:
     Debian: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
     RedHat: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
 
-# Harbor (pinned; override with -e harbor_version=<x.y.z>)
-harbor_version: "2.13.2"
+# Harbor — version is USER-chosen (prompt default: latest). Supported versions documented in docs/step-1-artifact-repository.md; override with -e harbor_version=<x.y.z|latest>
+harbor_version: "latest"
 harbor_data_volume: "/workspace/projects/harbor/data"
 harbor_admin_password: "{{ artifact_admin_password }}"
 harbor_db_password: ""       # vault only
@@ -164,8 +164,8 @@ harbor_clair_db_database: "clair"
 harbor_vuln_scan_policy: "scan-on-push"
 harbor_quota_default_limit_gb: 0  # 0 = unlimited per project/repo (set in UI/API too)
 
-# Nexus (pinned; override with -e nexus_version=<x.y.z>)
-nexus_version: "3.70.1"
+# Nexus — version is USER-chosen (prompt default: latest). See supported versions in docs; override with -e nexus_version=<x.y.z|latest>
+nexus_version: "latest"
 nexus_docker_hosted_port: 5000
 nexus_docker_proxy_port: 5001
 # Advanced Nexus
