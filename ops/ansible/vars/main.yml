@@ -59,12 +59,12 @@ os_prep_new_host_setup: false     # if true, run role-specific setup
 os_prep_new_host_role: "{{ os_prep_role }}"
 role_name: "{{ os_prep_role }}"     # canonical name used by os-prep.yml role tasks
 os_prep_role_packages:
-  registry: []        # container runtime comes from deploy-registry.yml, not OS prep
+  artifact-repository: []  # container runtime comes from deploy playbook, not OS prep
   # future roles added here as their wrappers land
 os_prep_role_services_enable:
   registry: []
 os_prep_role_sysctl:
-  registry: {}
+  artifact-repository: {}
 
 # Mandatory logging / error handling configuration
 os_prep_log_level: "info"          # debug, info, warn, error
@@ -77,35 +77,35 @@ os_prep_config_overwrite: "prompt"
 # os_prep_ssh_key_path:
 # os_prep_vault_password:
 
-# Registry Manager (Step 1) — deploy-registry.yml
-# registry_manager: prompt|harbor|nexus|squid|skip  (prompt default; preset to skip asking)
-registry_manager: "prompt"
-registry_hostname: "registry.example.com"
-registry_http_port: 80
-registry_https_port: 443
-registry_data_root: "/workspace/projects"   # mandatory: all project data under /workspace/projects/<name>/
-registry_config_overwrite: "prompt"
-registry_admin_user: "admin"
-registry_admin_password: ""   # set in vault only (-e or vault.yml); never commit a real value
-registry_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus/Squid
-registry_tls_key: ""
-registry_min_free_gb: 100      # preflight: required free space on registry_data_root filesystem
-registry_upstreams:            # taught in post-deploy guide; grows during project
+# Artifact Repository Manager (Step 1) — deploy-artifact-repository.yml
+# artifact_manager: prompt|harbor|nexus|squid|skip  (prompt default; preset to skip asking)
+artifact_manager: "prompt"
+artifact_hostname: "artifacts.example.com"
+artifact_http_port: 80
+artifact_https_port: 443
+artifact_data_root: "/workspace/projects"   # mandatory: all project data under /workspace/projects/<name>/
+artifact_config_overwrite: "prompt"
+artifact_admin_user: "admin"
+artifact_admin_password: ""   # set in vault only (-e or vault.yml); never commit a real value
+artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus/Squid
+artifact_tls_key: ""
+artifact_min_free_gb: 100      # preflight: required free space on artifact_data_root filesystem
+artifact_upstreams:            # taught in post-deploy guide; grows during project
   - name: dockerhub
     url: "https://registry-1.docker.io"
   - name: quay
     url: "https://quay.io"
-registry_image_source: "auto"  # auto|online|offline — how manager images reach the target (see below)
-registry_offline_dir: ""       # offline: local dir (on controller) holding <manager>-<version>.tar; empty = {{ registry_data_root }}/<manager>/images
-registry_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
-registry_runtime_packages:     # installed by deploy-registry.yml (not bootstrap)
+artifact_image_source: "auto"  # auto|online|offline — how manager images reach the target (see below)
+artifact_offline_dir: ""       # offline: local dir (on controller) holding <manager>-<version>.tar; empty = {{ artifact_data_root }}/<manager>/images
+artifact_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
+artifact_runtime_packages:     # installed by deploy-artifact-repository.yml (not bootstrap)
   Debian: [docker.io, docker-compose-v2]
   RedHat: [docker, docker-compose-plugin]
 
 # Harbor (pinned; override with -e harbor_version=<x.y.z>)
 harbor_version: "2.13.2"
 harbor_data_volume: "/workspace/projects/harbor/data"
-harbor_admin_password: "{{ registry_admin_password }}"
+harbor_admin_password: "{{ artifact_admin_password }}"
 harbor_db_password: ""       # vault only
 harbor_redis_password: "" # vault only
 harbor_enable_clair: true

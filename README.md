@@ -10,12 +10,12 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 
 - **One control node does everything.** The *Operation Server* (Step 0) runs every playbook over SSH. Workstations never deploy anything directly.
 - **Bootstrap is one script.** `ops/bootstrap-op-server.sh` turns a fresh VM into a control node: checks required repositories first, installs Ansible, sets up vault, workspace, and SSH. No extra user — root via `sudo su -`.
-- **Playbooks are role-based.** `os-prep.yml` prepares any server by role; later steps (`deploy-registry.yml`, …) each own one layer. Skippable steps install nothing and just document the conventions later steps consume.
+- **Playbooks are role-based.** `os-prep.yml` prepares any server by role; later steps (`deploy-artifact-repository.yml`, …) each own one layer. Skippable steps install nothing and just document the conventions later steps consume.
 - **Safety by construction.** Preflight checks before installs, prompts before overwrites, timestamped backups, per-task logging with optional fail-fast.
 - **Per-host projects.** Whatever a step deploys lives on *that step's host* under `/workspace/projects/<project-name>/` — data, config, logs, and container bind mounts stay host-visible folders. Nothing project-specific is stored on the Operation Server except the guide and playbooks themselves (`/workspace/ansible/`).
-- **Offline-capable by design.** Internet-first defaults, internal-mirror presets for OS packages, and tarball-based first installs where a registry must exist before it can serve images.
+- **Offline-capable by design.** Internet-first defaults, internal-mirror presets for OS packages, and tarball-based first installs where an artifact repository must exist before it can serve images.
 
-**Scope today:** Step 0 (Operation Server) and Step 1 (Registry Manager) detailed below; infrastructure layers follow step by step.
+**Scope today:** Step 0 (Operation Server) and Step 1 (Artifact Repository Manager) detailed below; infrastructure layers follow step by step.
 
 ## Prerequisites
 
@@ -37,18 +37,18 @@ Control-node bootstrap, vault, workspace, and OS preparation. Start here — not
 
 → [Step 0 guide](docs/step-0-operation-server.md) — requirements, repositories, safety, workspace, bootstrap steps, configuration, logging, maintenance, troubleshooting.
 
-### Step 1: Internal Repository / Registry Manager
+### Step 1: Internal Repository / Artifact Repository Manager
 
-Harbor (recommended), Nexus, or Squid proxy — or skip and use an existing registry/Internet. Runs on its own target host; data under `/workspace/projects/<manager>/` there.
+Harbor (recommended), Nexus, or Squid proxy — or skip and use an existing artifact-repository/Internet. Runs on its own target host; data under `/workspace/projects/<manager>/` there.
 
-- **Runs:** `ops/ansible/deploy-registry.yml` from the Operation Server (`-l <registry-host>`). Prompts `[1] Harbor [2] Nexus [3] Squid [4] Skip`, or preset `-e registry_manager=...`.
-- **Pre-checks:** prints all customization vars, requires ≥ `registry_min_free_gb` (default 100 GB) free, ports free, then installs container runtime (not in bootstrap).
+- **Runs:** `ops/ansible/deploy-artifact-repository.yml` from the Operation Server (`-l <artifact-host>`). Prompts `[1] Harbor [2] Nexus [3] Squid [4] Skip`, or preset `-e artifact_manager=...`.
+- **Pre-checks:** prints all customization vars, requires ≥ `artifact_min_free_gb` (default 100 GB) free, ports free, then installs container runtime (not in bootstrap).
 - **Deploys:** Docker Compose with **pinned** images (defaults Harbor `2.13.2`, Nexus `3.70.1` — override with `-e`, never floating `latest` by default). All data/config/logs are host bind-mounts under `/workspace/projects/<manager>/` — writable mounts `rw`, static config `ro`. Config files prompt before overwrite.
-- **First install:** online pulls pinned images direct from Docker Hub, or offline via pre-exported tarball (`registry_image_source=offline`, `docker load`, `pull_policy: never`). Squid needs no images (OS package).
-- **Skip:** installs nothing; logs the `registry_url`/insecure/vault conventions later steps consume. Use your existing registry or Internet instead.
+- **First install:** online pulls pinned images direct from Docker Hub, or offline via pre-exported tarball (`artifact_image_source=offline`, `docker load`, `pull_policy: never`). Squid needs no images (OS package).
+- **Skip:** installs nothing; logs the `artifact_url`/insecure/vault conventions later steps consume. Use your existing artifact repository or Internet instead.
 - **After:** playbook prints how to use it — Harbor projects + proxy-cache replication for upstreams, Nexus docker repos, or Squid proxy env/apt snippets.
 
-→ [Step 1 guide](docs/step-1-registry-manager.md) — manager comparison, OS prep, host layout/volumes, deploy commands, use-it instructions.
+→ [Step 1 guide](docs/step-1-artifact-repository.md) — manager comparison, OS prep, host layout/volumes, deploy commands, use-it instructions.
 
 ### Later steps
 

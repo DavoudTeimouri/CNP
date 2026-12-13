@@ -1,0 +1,95 @@
+---
+# Artifact Repository Manager role — OS preparation (Step 1 target host)
+# Usage (from Operation Server):
+#   ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
+#     --vault-password-file /workspace/.vault_pass
+# Common prep runs first (import_play), then artifact-repository-role extras.
+# Add future roles as os-prep-<role>.yml wrappers; never put role logic in common.
+
+- name: Common OS preparation (all roles)
+  ansible.builtin.import_playbook: os-prep-common.yml
+
+- name: Artifact-repository role OS preparation
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - vars/main.yml
+    - ../../lib/ansible/logging.yml
+  vars:
+    role_name: artifact-repository
+
+  pre_tasks:
+    - name: LOG - Artifact-repository role prep start
+      ansible.builtin.debug:
+        msg: "=== Artifact-repository role OS preparation started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
+
+  tasks:
+    - name: Artifact-repository role - assert role vars present
+      ansible.builtin.assert:
+        that:
+          - os_prep_role_packages['artifact-repository'] is defined
+        fail_msg: "os_prep_role_packages.registry missing in vars/main.yml"
+      register: artifact_role_assert
+      failed_when: false
+
+    - name: LOG - Artifact-repository role vars result
+      ansible.builtin.debug:
+        msg: "Artifact-repository role vars: {{ 'ok' if artifact_role_assert is succeeded else 'FAILED - check vars/main.yml' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Artifact-repository role - install role packages
+      ansible.builtin.package:
+        name: "{{ os_prep_role_packages['artifact-repository'] | default([]) }}"
+        state: present
+      when: (os_prep_role_packages['artifact-repository'] | default([]) | length) > 0
+      register: artifact_role_packages
+      failed_when: false
+      changed_when: artifact_role_packages.changed
+
+    - name: LOG - Artifact-repository role packages result
+      ansible.builtin.debug:
+        msg: "Artifact-repository role packages: {{ 'changed' if (artifact_role_packages.changed | default(false)) else 'ok' }}{ ' - FAILED' if (artifact_role_packages.failed | default(false)) else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Artifact-repository role - enable role services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop: "{{ os_prep_role_services_enable['artifact-repository'] | default([]) }}"
+      when: (os_prep_role_services_enable['artifact-repository'] | default([]) | length) > 0
+      register: artifact_role_services
+      failed_when: false
+      changed_when: (artifact_role_services.changed | default(false))
+
+    - name: LOG - Artifact-repository role services result
+      ansible.builtin.debug:
+        msg: "Artifact-repository role services: {{ (artifact_role_services.results | default([])) | selectattr('changed') | list | length }} changed, {{ (artifact_role_services.results | default([])) | selectattr('failed') | list | length }} failed"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Artifact-repository role - apply role sysctl
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        sysctl_set: yes
+        state: present
+        reload: yes
+      loop: "{{ os_prep_role_sysctl['artifact-repository'] | default({}) | dict2items }}"
+      when: (os_prep_role_sysctl['artifact-repository'] | default({}) | length) > 0
+      register: artifact_role_sysctl
+      failed_when: false
+      changed_when: (artifact_role_sysctl.changed | default(false))
+
+    - name: LOG - Artifact-repository role sysctl result
+      ansible.builtin.debug:
+        msg: "Artifact-repository role sysctl: {{ (artifact_role_sysctl.results | default([])) | selectattr('changed') | list | length }} changed, {{ (artifact_role_sysctl.results | default([])) | selectattr('failed') | list | length }} failed"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: LOG - Artifact-repository role prep end
+      ansible.builtin.debug:
+        msg: "=== Artifact-repository role OS preparation finished on {{ inventory_hostname }} ==="
+      run_once: true
+      delegate_to: localhost

@@ -1,21 +1,21 @@
-# Step 1: Internal Repository / Registry Manager
+# Step 1: Internal Repository / Artifact Repository Manager
 
-Run from the Operation Server against the target server. You may skip this step entirely and use an existing registry or the Internet for later steps.
+Run from the Operation Server against the target server. You may skip this step entirely and use an existing artifact repository or the Internet for later steps.
 
 ## Choose a manager
 
-Playbook asks (preset to skip asking with `-e registry_manager=...`):
+Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 
 | Choice | Manager | Notes |
 |--------|---------|-------|
 | 1 (default) | **Harbor** | Recommended: OCI registry, proxy-cache replication, RBAC, vulnerability scanning |
 | 2 | Nexus Repository | Multi-format (Docker, Maven, npm, PyPI, apt, Helm); heavier |
 | 3 | Squid proxy only | Egress cache for offline targets; no registry |
-| 4 | Skip | Installs nothing; later steps use your existing registry/Internet |
+| 4 | Skip | Installs nothing; later steps use your existing artifact-repository/Internet |
 
 All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml` — full candidate set:
 
-- **Common:** `registry_hostname`, `registry_http_port`/`registry_https_port`, `registry_data_root` (`/workspace/projects`), `registry_min_free_gb`, `registry_config_overwrite`, `registry_tls_cert`/`registry_tls_key`, `registry_admin_user`/`registry_admin_password` (vault), `registry_upstreams`, `registry_image_source`, `registry_offline_dir`/`registry_offline_tar`
+- **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_tls_cert`/`artifact_tls_key`, `artifact_admin_user`/`artifact_admin_password` (vault), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
 - **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password vault), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, quotas/scan policy vars
 - **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory`, `nexus_extra_opts`/`nexus_extra_ports`, `nexus_anonymous_pull`, `nexus_blobstore_dir`, `nexus_allow_http`, docker ports
 - **Squid:** `squid_http_port`/`squid_https_port`, `squid_cache_gb`/`squid_cache_mem_mb`, `squid_max_object_size`/`squid_min_object_size`, `squid_cache_l1`/`squid_cache_l2`, `squid_dns_servers`, `squid_forwarded_for`/`squid_via`, `squid_acls`, `squid_http_access_rules`, refresh patterns
@@ -23,13 +23,13 @@ All customization variables are printed at play start. Override with `-e` or `op
 ## Prepare target OS
 
 ```bash
-ansible-playbook -i inventory.yml ops/ansible/os-prep-registry.yml \
+ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
   --vault-password-file /workspace/.vault_pass
 ```
 
 Role wrapper imports `os-prep-common.yml` first, then applies registry-role extras (packages/services/sysctl from `vars/main.yml`). Each future role gets its own `os-prep-<role>.yml` wrapper; common logic stays shared.
 
-Deploy playbook re-checks role requirements before installing: free disk ≥ `registry_min_free_gb` (default 100 GB), registry ports free, then installs container runtime if needed.
+Deploy playbook re-checks role requirements before installing: free disk ≥ `artifact_min_free_gb` (default 100 GB), registry ports free, then installs container runtime if needed.
 
 ## Host layout and volumes
 
@@ -39,9 +39,9 @@ On the **registry target host** (not the Operation Server), everything for this 
 /workspace/projects/harbor/
 ├── docker-compose.yml      # rendered by playbook (overwrite-prompted)
 ├── config/                 # mounted read-only into containers
-│   ├── registry/
+│   ├── artifact-repository/
 │   └── proxy/
-├── data/                   # Harbor data volume (registry/database/redis/core/...)
+├── data/                   # Harbor data volume (artifact-repository/database/redis/core/...)
 ├── logs/                   # container logs (bind-mounted)
 └── images/                 # offline tarballs (optional)
 
@@ -59,7 +59,7 @@ Container mounts (Harbor example — same pattern for Nexus/Squid):
 | `data/core` | `/config/` | **rw** |
 | `data/jobservice` (+ `data/`) | `/var/log/jobs/` | **rw** |
 | `logs/` | `/var/log/` (+ `/var/log/docker/`, `/var/log/nginx`) | **rw** |
-| `config/registry/`, `config/proxy/` | `/etc/registry/`, `/etc/nginx/` | ro |
+| `config/artifact-repository/`, `config/proxy/` | `/etc/artifact-repository/`, `/etc/nginx/` | ro |
 | `common/config/` (proxy) | `/etc/nginx/` | **rw** |
 | Nexus `data/` | `/nexus-data` | **rw** |
 | Nexus `logs/` | `/nexus-data/log` | **rw** |
@@ -71,28 +71,28 @@ Rule: mounts containers must **write** to (data, core config, job logs, containe
 
 ```bash
 # Interactive choice:
-ansible-playbook -i inventory.yml -l <registry-host> ops/ansible/deploy-registry.yml \
+ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
   --vault-password-file /workspace/.vault_pass
 
 # Preset (pinned versions shown in vars; override freely, e.g.):
-ansible-playbook -i inventory.yml -l <registry-host> ops/ansible/deploy-registry.yml \
-  -e registry_manager=harbor -e harbor_version=2.13.2 \
+ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
+  -e artifact_manager=harbor -e harbor_version=2.13.2 \
   --vault-password-file /workspace/.vault_pass
 ```
 
-Images are **pinned, never floating `latest` by default** — defaults recommend latest stable at authoring time (`harbor_version=2.13.2`, `nexus_version=3.70.1`); set your own with `-e`. Compose files are templated to `{{ registry_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
+Images are **pinned, never floating `latest` by default** — defaults recommend latest stable at authoring time (`harbor_version=2.13.2`, `nexus_version=3.70.1`); set your own with `-e`. Compose files are templated to `{{ artifact_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
 
-**First install without a registry (chicken-and-egg):** the manager's own images must come from somewhere before any registry exists. Two supported ways:
+**First install without an artifact repository (chicken-and-egg):** the manager's own images must come from somewhere before any registry exists. Two supported ways:
 
-- **Online (default `registry_image_source=auto`):** target pulls pinned images from Docker Hub directly. Works when the target has Internet (or a Squid/apt proxy path) — no registry needed yet.
-- **Offline tarball:** on any connected machine, export once: `docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'goharbor|sonatype') -o harbor-2.13.2.tar` (adjust name/version), copy the tar to the controller, then replay with `-e registry_image_source=offline` (tar under `{{ registry_data_root }}/<manager>/images/` or set `registry_offline_dir`/`registry_offline_tar`). Playbook `docker load`s it and renders `pull_policy: never`, so Compose never touches the network.
+- **Online (default `artifact_image_source=auto`):** target pulls pinned images from Docker Hub directly. Works when the target has Internet (or a Squid/apt proxy path) — no registry needed yet.
+- **Offline tarball:** on any connected machine, export once: `docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'goharbor|sonatype') -o harbor-2.13.2.tar` (adjust name/version), copy the tar to the controller, then replay with `-e artifact_image_source=offline` (tar under `{{ artifact_data_root }}/<manager>/images/` or set `artifact_offline_dir`/`artifact_offline_tar`). Playbook `docker load`s it and renders `pull_policy: never`, so Compose never touches the network.
 
 If neither path works (no Internet, no tarball), the playbook logs exactly that and installs nothing usable — fix connectivity or supply the tar, then re-run. Squid choice needs no images (OS package), so it works offline from existing OS media/mirror.
 
 ## Use it
 
-- **Harbor:** login at `https://{{ registry_hostname }}`, create a project, add proxy-cache replication rules for upstreams in `registry_upstreams` (Docker Hub, Quay by default; list grows during the project), then `docker login`, tag, and push images.
-- **Nexus:** initial admin password in `{{ registry_data_root }}/nexus/data/admin.password`; create docker hosted/proxy repositories for each upstream, then push/pull via the configured ports.
-- **Squid:** point targets at `http://{{ registry_hostname }}:{{ squid_http_port }}` via `http_proxy`/`https_proxy` or apt proxy settings.
+- **Harbor:** login at `https://{{ artifact_hostname }}`, create a project, add proxy-cache replication rules for upstreams in `artifact_upstreams` (Docker Hub, Quay by default; list grows during the project), then `docker login`, tag, and push images.
+- **Nexus:** initial admin password in `{{ artifact_data_root }}/nexus/data/admin.password`; create docker hosted/proxy repositories for each upstream, then push/pull via the configured ports.
+- **Squid:** point targets at `http://{{ artifact_hostname }}:{{ squid_http_port }}` via `http_proxy`/`https_proxy` or apt proxy settings.
 
-Skip mode prints the `registry_url` / insecure / credential-vault conventions later steps will consume.
+Skip mode prints the `artifact_url` / insecure / credential-vault conventions later steps will consume.
