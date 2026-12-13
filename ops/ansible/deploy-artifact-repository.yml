@@ -331,7 +331,6 @@
         fail_msg: "Set artifact_admin_password and harbor_db_password via -e (or vault if enabled: group_vars/all/vault.yml). Refusing to deploy Harbor with empty passwords."
       when: artifact_manager_effective == 'harbor'
       register: artifact_secrets_result
-      failed_when: false
 
     - name: LOG - Harbor secrets check result
       ansible.builtin.debug:
@@ -361,8 +360,8 @@
         - artifact_manager_effective == 'harbor'
         - os_prep_log_level in ['info', 'debug']
 
-    - name: Harbor - docker compose up
-      ansible.builtin.command: docker compose up -d
+    - name: Harbor - compose up
+      ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
       when: artifact_manager_effective == 'harbor'
@@ -399,8 +398,8 @@
         - artifact_manager_effective == 'nexus'
         - os_prep_log_level in ['info', 'debug']
 
-    - name: Nexus - docker compose up
-      ansible.builtin.command: docker compose up -d
+    - name: Nexus - compose up
+      ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
       when: artifact_manager_effective == 'nexus'
@@ -483,7 +482,7 @@
 
     - name: LOG - Artifact repository ready result
       ansible.builtin.debug:
-        msg: "Artifact repository ready: {{ 'ok' if artifact_wait_result is succeeded else 'NOT READY - check: docker compose -f ' + artifact_compose_dir + '/docker-compose.yml logs' }}"
+        msg: "Artifact repository ready: {{ 'ok' if artifact_wait_result is succeeded else 'NOT READY - check compose logs in ' + artifact_compose_dir }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
         - os_prep_log_level in ['info', 'debug']

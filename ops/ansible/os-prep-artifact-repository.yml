@@ -49,9 +49,9 @@
 
     - name: Artifact-repository role - install role packages
       ansible.builtin.package:
-        name: "{{ os_prep_role_packages['artifact-repository'] | default([]) }}"
+        name: "{{ os_prep_role_packages.get('artifact-repository', []) }}"
         state: present
-      when: (os_prep_role_packages['artifact-repository'] | default([]) | length) > 0
+      when: (os_prep_role_packages.get('artifact-repository', []) | length) > 0
       register: artifact_role_packages
       failed_when: false
       changed_when: artifact_role_packages.changed | default(false)
@@ -66,8 +66,8 @@
         name: "{{ item }}"
         state: started
         enabled: yes
-      loop: "{{ os_prep_role_services_enable['artifact-repository'] | default([]) }}"
-      when: (os_prep_role_services_enable['artifact-repository'] | default([]) | length) > 0
+      loop: "{{ os_prep_role_services_enable.get('artifact-repository', []) }}"
+      when: (os_prep_role_services_enable.get('artifact-repository', []) | length) > 0
       register: artifact_role_services
       failed_when: false
       changed_when: (artifact_role_services.changed | default(false))

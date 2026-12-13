@@ -10,7 +10,7 @@
 #     -e container_registry_mirrors='["https://mirror.example.com"]' \
 #     -e container_insecure_registries='["artifacts.example.com:5000"]'
 # Caller owns ordering: role wrappers import common first, then this file.
-# Standalone runs: import common yourself first (see docs/container-runtime.md).
+# Standalone runs include common prep via docs/container-runtime.md wrappers; this file itself is runtime-only (role wrappers import common first).
 # Run BEFORE deploy-artifact-repository.yml (or any Compose deploy) on that host.
 
 - name: Container runtime preparation (infrastructure, not a role)
@@ -65,7 +65,6 @@
         msg: "Unknown container_runtime '{{ container_runtime_effective }}'. Use docker|podman."
       when: container_runtime_effective not in ['docker', 'podman']
       register: container_choice_result
-      failed_when: false
 
     - name: LOG - Runtime choice result
       ansible.builtin.debug:
@@ -169,7 +168,7 @@
         backup: yes
       when:
         - container_runtime_effective == 'docker'
-        - not (container_daemon_stat.stat.exists | default(false)) or (container_daemon_prompt.user_input | default('no') | lower) == 'yes'
+        - (container_daemon_stat.stat.exists | default(false)) == false or ((container_daemon_prompt is defined and container_daemon_prompt.skipped | default(true) == false and (container_daemon_prompt.user_input | default('no') | lower) == 'yes'))
       register: container_daemon_result
       failed_when: false
       changed_when: container_daemon_result.changed | default(false)
@@ -271,7 +270,7 @@
         backup: yes
       when:
         - container_runtime_effective == 'podman'
-        - not (container_reg_stat.stat.exists | default(false)) or (container_reg_prompt.user_input | default('no') | lower) == 'yes'
+        - (container_reg_stat.stat.exists | default(false)) == false or ((container_reg_prompt is defined and container_reg_prompt.skipped | default(true) == false and (container_reg_prompt.user_input | default('no') | lower) == 'yes'))
       register: container_reg_result
       failed_when: false
       changed_when: container_reg_result.changed | default(false)

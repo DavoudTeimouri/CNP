@@ -243,7 +243,7 @@ if [[ "$PKG_SOURCE" == "internal" ]]; then
     exit 1
   fi
   case "$OS_ID" in
-    ubuntu|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
+    ubuntu*|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
       cp -a /etc/apt/sources.list "/etc/apt/sources.list.bak.$(date +%s)" 2>/dev/null || true
       CODENAME="${VERSION_CODENAME:-}"
       if [[ -z "$CODENAME" ]]; then
@@ -268,7 +268,7 @@ fi
 # 3. Install base packages (from checked source)
 log_step "Installing base packages"
 case "$OS_ID" in
-  ubuntu|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
+  ubuntu*|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
     run_cmd "apt-get update" apt-get update -y
     run_cmd "Install base packages" apt-get install -y \
       python3 python3-pip python3-venv git vim tmux htop curl wget jq \
@@ -368,7 +368,7 @@ log_step "Cloning repository"
 REPO_DIR=/workspace/ansible
 if [[ ! -d "$REPO_DIR/.git" ]]; then
   echo "Cloning repository..."
-  git clone https://github.com/DavoudTeimouri/CNP.git "$REPO_DIR"
+  run_cmd "Cloning CNP repository" git clone https://github.com/DavoudTeimouri/CNP.git "$REPO_DIR"
 else
   echo "Repository already cloned at $REPO_DIR."
 fi

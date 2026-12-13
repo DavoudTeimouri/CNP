@@ -36,7 +36,7 @@
       when: os_prep_update_os | bool
       register: os_update_result
       failed_when: false
-      changed_when: os_update_result.changed
+      changed_when: (os_update_result.changed | default(false))
 
     - name: LOG - OS package update result
       ansible.builtin.debug:
@@ -54,7 +54,7 @@
         - ansible_os_family == 'RedHat'
       register: kernel_update_rhel
       failed_when: false
-      changed_when: kernel_update_rhel.changed
+      changed_when: (kernel_update_rhel.changed | default(false))
 
     - name: OS Update - kernel update (Debian-family)
       ansible.builtin.package:
@@ -65,7 +65,7 @@
         - ansible_os_family == 'Debian'
       register: kernel_update_debian
       failed_when: false
-      changed_when: kernel_update_debian.changed
+      changed_when: (kernel_update_debian.changed | default(false))
 
     - name: LOG - Kernel update result
       ansible.builtin.debug:
@@ -102,7 +102,7 @@
       when: os_prep_base_packages | length > 0
       register: base_packages_result
       failed_when: false
-      changed_when: base_packages_result.changed
+      changed_when: (base_packages_result.changed | default(false))
 
     - name: LOG - Base packages result
       ansible.builtin.debug:
@@ -128,7 +128,7 @@
         - not (os_prep_new_host_setup | bool)
       register: role_packages_result
       failed_when: false
-      changed_when: role_packages_result.changed
+      changed_when: (role_packages_result.changed | default(false))
 
     - name: LOG - Role packages result
       ansible.builtin.debug:
@@ -155,7 +155,7 @@
         - not (os_prep_new_host_setup | bool)
       register: role_services_result
       failed_when: false
-      changed_when: role_services_result.changed
+      changed_when: (role_services_result.changed | default(false))
 
     - name: LOG - Role services result
       ansible.builtin.debug:
@@ -221,7 +221,7 @@
         - (chrony_block_present.rc | default(1)) != 0
       register: chrony_cleanup
       failed_when: false
-      changed_when: chrony_cleanup.changed
+      changed_when: (chrony_cleanup.changed | default(false))
 
     - name: Time reference - write managed NTP servers block (distro defaults kept otherwise)
       ansible.builtin.blockinfile:
@@ -274,7 +274,7 @@
         - os_prep_services_disable | length > 0
       register: disable_services_result
       failed_when: false
-      changed_when: disable_services_result.changed
+      changed_when: (disable_services_result.changed | default(false))
 
     - name: LOG - Service disable results
       ansible.builtin.debug:
@@ -314,7 +314,7 @@
       when: os_prep_swap_off | bool
       register: swapoff_result
       failed_when: false
-      changed_when: swapoff_result.rc == 0 and swapoff_result.stdout != ''
+      changed_when: (swapoff_result.rc | default(1)) == 0 and (swapoff_result.stdout | default('')) != ''
 
     - name: Disable swap - unmount swap mountpoints
       ansible.posix.mount:
@@ -328,28 +328,30 @@
     - name: Check if fstab already has swap line commented
       ansible.builtin.stat:
         path: /etc/fstab
+      when: os_prep_swap_off | bool
       register: fstab_conf_exists
 
     - name: Set fstab overwrite decision
       ansible.builtin.set_fact:
         fstab_conf_overwrite: "{{ os_prep_config_overwrite }}"
-      when: os_prep_config_overwrite in ['yes', 'no']
+      when: os_prep_swap_off | bool
 
     - name: Prompt user to confirm fstab swap edit overwrite
       ansible.builtin.pause:
         prompt: "/etc/fstab will be modified to comment out swap lines. Proceed? (yes/no): "
       register: fstab_conf_prompt
       when:
-        - fstab_conf_exists.stat.exists == true
+        - fstab_conf_exists.stat.exists | default(false)
         - os_prep_config_overwrite == 'prompt'
 
     - name: Set fstab overwrite from prompt
       ansible.builtin.set_fact:
         fstab_conf_overwrite: "{{ fstab_conf_prompt.user_input | default('no') | lower }}"
       when:
-        - fstab_conf_exists.stat.exists == true
+        - fstab_conf_exists.stat.exists | default(false)
         - os_prep_config_overwrite == 'prompt'
         - fstab_conf_prompt is defined
+        - fstab_conf_prompt.skipped | default(true) == false
 
     - name: Disable swap - comment out swap in fstab
       ansible.builtin.lineinfile:
@@ -359,10 +361,11 @@
         state: absent
       when:
         - os_prep_swap_off | bool
+        - fstab_conf_overwrite is defined
         - fstab_conf_overwrite == 'yes'
       register: fstab_result
       failed_when: false
-      changed_when: fstab_result.changed
+      changed_when: (fstab_result.changed | default(false))
 
     - name: Disable swap - stop and mask systemd-swap service (modern distros)
       ansible.builtin.systemd:
@@ -402,7 +405,7 @@
       loop: "{{ active_swap_units.stdout_lines | default([]) }}"
       when:
         - os_prep_swap_off | bool
-        - active_swap_units.stdout_lines | length > 0
+        - (active_swap_units.stdout_lines | default([]) | length) > 0
       register: swap_units_result
       ignore_errors: yes
       failed_when: false
@@ -420,7 +423,7 @@
 
     - name: LOG - Swap handling summary
       ansible.builtin.debug:
-        msg: "Swap handling: swapoff={{ 'ok' if not (swapoff_result.failed | default(false)) else 'failed' }}, fstab={{ 'ok' if not (fstab_result.failed | default(false)) else 'failed' }}, systemd-swap={{ 'masked' if systemd_swap_result.changed else 'skipped' }}, swap.target={{ 'masked' if swap_target_result.changed else 'skipped' }}, active_units={{ active_swap_units.stdout_lines | length }}, zram={{ 'masked' if zram_result.changed else 'skipped' }}"
+        msg: "Swap handling: swapoff={{ 'ok' if not (swapoff_result.failed | default(false)) else 'failed' }}, fstab={{ 'ok' if not (fstab_result.failed | default(false)) else 'failed' }}, systemd-swap={{ 'masked' if (systemd_swap_result.changed | default(false)) else 'skipped' }}, swap.target={{ 'masked' if (swap_target_result.changed | default(false)) else 'skipped' }}, active_units={{ active_swap_units.stdout_lines | length }}, zram={{ 'masked' if (zram_result.changed | default(false)) else 'skipped' }}"
       when: os_prep_swap_off | bool and os_prep_log_level in ['info', 'debug']
 
     - name: Warn for swap handling failures
