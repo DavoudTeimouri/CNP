@@ -8,6 +8,8 @@
 # Notes: The host's ROLE is artifact-repository; it merely NEEDS a runtime (infrastructure,
 #   not a role). Add future roles as os-prep-<role>.yml wrappers; never put role logic in common.
 
+# Pipeline (this file): [1] common -> [2] runtime infrastructure -> [3] artifact role extras.
+# Each imported playbook runs fully before the next; all target hosts: all (scope with -l).
 - name: Common OS preparation (all roles)
   ansible.builtin.import_playbook: os-prep-common.yml
 
@@ -32,6 +34,10 @@
       delegate_to: localhost
 
   tasks:
+    # ----- Block: Artifact-repository role extras -----
+    # Description: assert role vars exist, install role packages, enable role services,
+    #   apply sysctl/artifact-repository.yml, vm.max_map_count only-if-low floor.
+    #   Role packages/services currently empty (runtime comes from Block 2, not here).
     - name: Artifact-repository role - assert role vars present
       ansible.builtin.assert:
         that:

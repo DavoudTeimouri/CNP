@@ -9,6 +9,8 @@
 
 # Time reference
 os_prep_time_manage: true
+# -- Block: Time (chrony) --
+# Description: family-derived package/service/config (Debian vs RedHat differ!) + NTP server list.
 # Chrony names differ by family — Debian: pkg+svc `chrony`, config /etc/chrony/chrony.conf
 # (+ /etc/chrony/sources.d/*.sources pools override main file); RedHat: pkg `chrony`,
 # svc `chronyd`, config /etc/chrony.conf. Override via -e if your distro differs.
@@ -22,6 +24,8 @@ os_prep_time_servers:
   - 2.pool.ntp.org
   - 3.pool.ntp.org
 
+# -- Block: Services to disable + SELinux + swap --
+# Description: baseline host hygiene applied by common prep (see os-prep-common.yml blocks).
 # Unnecessary services to disable
 os_prep_services_disable:
   - avahi-daemon
@@ -37,6 +41,8 @@ os_prep_swap_mounts:
   - /swap
   - /swapfile
 
+# -- Block: Base packages --
+# Description: role-agnostic packages every host gets (targets reuse this list).
 # Base packages
 os_prep_base_packages:
   - vim
@@ -54,12 +60,17 @@ os_prep_base_packages:
 
 # SSH compatibility check only (no hardening, no edits)
 
+# -- Block: OS updates (opt-in) --
+# Description: all false by default; exclusions by family-native mechanism in common prep.
 # OS Update configuration
 os_prep_update_os: false          # if true, run package updates
 os_prep_update_kernel: false      # if true, update kernel (requires reboot)
 os_prep_update_reboot: false      # if true, reboot after kernel updates
 os_prep_update_exclude: []        # packages to exclude from update
 
+# -- Block: Role maps --
+# Description: NEW ROLE CHECKLIST: wrapper playbook + entries here + sysctl/<role>.yml.
+#   Keys MUST match role_name exactly or the role silently no-ops (empty list = success).
 # Role-based customization (new host / new role onboarding)
 os_prep_role: ""                  # any role name defined in os_prep_role_* maps below
 os_prep_new_host_setup: false     # if true, run role-specific setup
@@ -82,6 +93,9 @@ os_prep_config_overwrite: "prompt"
 # os_prep_ssh_key_path:
 # os_prep_vault_password:   # optional, only when vault enabled
 
+# -- Block: Artifact repository (Step 1) --
+# Description: common manager knobs + resource recommendations/caps + offline tarball vars.
+#   Empty cap = unlimited (no deploy.resources rendered). See step-1 doc Resource recommendations.
 # Artifact Repository Manager (Step 1) — deploy-artifact-repository.yml
 # artifact_manager: prompt|harbor|nexus|squid|skip  (prompt default; preset to skip asking)
 artifact_manager: "prompt"
@@ -116,6 +130,8 @@ harbor_jobservice_workers: 10    # Harbor jobservice worker pool (validated 1..1
 nexus_cpu_limit: ""              # e.g. "4.0" (empty = unlimited)
 nexus_mem_limit: ""              # e.g. "12G" (empty = unlimited; heap vars below are the real budget)
 nexus_nofile_limit: 65536        # container ulimit nofile (soft=hard)
+# -- Block: Container runtime (infrastructure, not a role) --
+# Description: bridge/pool/MTU, drivers, mirrors/insecure registries, proxy env, package map.
 # Container Runtime Prep (any container host) — os-prep-container-runtime.yml
 container_runtime: "prompt"          # prompt|docker|podman (default prompt; preset to skip asking)
 container_data_root: ""              # empty = distro default (/var/lib/docker|podman under /workspace/projects override when set)
@@ -146,6 +162,8 @@ container_runtime_packages:
     Debian: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
     RedHat: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
 
+# -- Block: Harbor --
+# Description: user-chosen version (latest default), data volume, secrets (empty = refuse), auth/LDAP/SMTP.
 # Harbor — version is USER-chosen (prompt default: latest). Supported versions documented in docs/step-1-artifact-repository.md; override with -e harbor_version=<x.y.z|latest>
 harbor_version: "latest"
 harbor_data_volume: "/workspace/projects/harbor/data"
@@ -172,6 +190,8 @@ harbor_log_max_file: "3"
 harbor_redis_maxmemory: "0"  # 0 = no limit; e.g. "512mb"
 # harbor_project_creation_restriction / quotas / scan policy: set in Harbor UI/API (not compose env)
 
+# -- Block: Nexus --
+# Description: user-chosen version; heap/direct per Sonatype (Xms=Xmx, heap+direct <= 2/3 RAM).
 # Nexus — version is USER-chosen (prompt default: latest). See supported versions in docs; override with -e nexus_version=<x.y.z|latest>
 nexus_version: "latest"
 nexus_docker_hosted_port: 5000
@@ -184,6 +204,8 @@ nexus_extra_opts: ""
 nexus_extra_ports: []        # additional host ports to publish 1:1
 # nexus_anonymous_pull / blobstore / allow_http: set in Nexus UI/API (not compose env)
 
+# -- Block: Squid --
+# Description: OS-package proxy; cache sizing + ACLs/rules rendered into squid.conf template.
 # Squid proxy (package version from OS repos; no pinned container image)
 squid_http_port: 3128
 squid_https_port: 3130

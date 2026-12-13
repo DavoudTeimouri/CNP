@@ -31,6 +31,10 @@
       delegate_to: localhost
 
   tasks:
+    # ----- Block: OS family facts -----
+    # Description: derive os_prep_is_rhel/is_debian + chrony family names (package/service/
+    #   config path differ: Debian chrony+/etc/chrony/chrony.conf, RedHat chronyd+/etc/chrony.conf).
+    #   All later family branches key off these facts; *_effective vars overridable via -e.
     - name: Set OS family facts
       ansible.builtin.set_fact:
         os_prep_is_rhel: "{{ ansible_os_family == 'RedHat' }}"
@@ -43,6 +47,10 @@
         os_prep_chrony_conf_effective: "{{ os_prep_chrony_conf | default('/etc/chrony.conf' if ansible_os_family == 'RedHat' else '/etc/chrony/chrony.conf') }}"
         os_prep_chrony_sources_dir_effective: "{{ os_prep_chrony_sources_dir | default('' if ansible_os_family == 'RedHat' else '/etc/chrony/sources.d') }}"
 
+    # ----- Block: OS package updates (opt-in, off by default) -----
+    # Description: full-system upgrade only when os_prep_update_os=true. Exclusions via
+    #   os_prep_update_exclude (dnf exclude / apt installed-minus-excluded). Kernel update +
+    #   optional reboot are separate opt-in flags below — never implicit.
     - name: OS Update - update package cache and upgrade packages (no exclusions)
       ansible.builtin.package:
         name: "*"
@@ -85,8 +93,7 @@
         - (os_prep_update_exclude | default([]) | length) > 0
       register: os_update_result_rhel
       failed_when: false
-      failed_when: false
-      changed_when: (os_update_result.changed | default(false))
+      changed_when: (os_update_result_rhel.changed | default(false))
 
     - name: LOG - OS package update result
       ansible.builtin.debug:
@@ -95,6 +102,9 @@
         - os_prep_update_os | bool
         - os_prep_log_level in ['info', 'debug']
 
+    # ----- Block: Kernel update (opt-in) -----
+    # Description: kernel-only upgrade (RHEL `kernel` / Debian `linux-generic`) when
+    #   os_prep_update_kernel=true; reboot only when os_prep_update_reboot=true AND changed.
     - name: OS Update - kernel update (RHEL-family)
       ansible.builtin.package:
         name: kernel
@@ -145,6 +155,9 @@
         - os_prep_update_reboot | bool
         - os_prep_log_level in ['info', 'debug']
 
+    # ----- Block: Base packages -----
+    # Description: role-agnostic baseline from os_prep_base_packages (vars/main.yml).
+    #   Fail-fast here stops the play when os_prep_fail_fast=true.
     - name: Install base packages
       ansible.builtin.package:
         name: "{{ os_prep_base_packages }}"
@@ -166,6 +179,10 @@
         - base_packages_result.failed | default(false)
         - os_prep_fail_fast | bool
 
+    # ----- Block: Role packages + services (from role_name) -----
+    # Description: per-role extras keyed by role_name (set by wrappers). Skipped entirely
+    #   when os_prep_new_host_setup=true (new-host-setup.yml owns that path instead) so
+    #   nothing runs twice. Empty role lists = no-op success.
     - name: Role-based packages - install role-specific packages
       ansible.builtin.package:
         name: "{{ os_prep_role_packages[role_name] | default([]) }}"
@@ -224,6 +241,11 @@
         - os_prep_new_host_setup | bool
         - os_prep_new_host_role != ""
 
+    # ----- Block: Chrony time sync (NTP servers only) -----
+    # Description: install chrony pkg, then edit ONLY server/pool lines: remove old managed
+    #   block, strip distro lines, write managed block (insertafter EOF), disable Debian
+    #   .sources pools (they would override main config), validate + restart, advisory sync log.
+    #   All other distro directives (driftfile, makestep, rtcsync...) stay untouched.
     - name: Time reference - install chrony
       ansible.builtin.package:
         name: "{{ os_prep_time_pkg_effective }}"
@@ -259,6 +281,8 @@
         - chrony_block_present.rc | default(1) != 0
       failed_when: false
 
+    # -- Chrony sub-block: rebuild order (backup first-run only -> remove block -> strip distro
+    #    lines -> handle .sources -> write block). Handles os_prep_time_servers changes every run.
     - name: Time reference - remove managed NTP block (rebuilt below; handles server-list changes)
       ansible.builtin.blockinfile:
         path: "{{ os_prep_chrony_conf_effective }}"
@@ -348,6 +372,8 @@
       register: chrony_service
       failed_when: false
 
+    # -- Chrony sub-block: post-checks (validate syntax; advisory sync state via chronyc tracking).
+    #    Config-check failure participates in fail-fast below; tracking never fails the play.
     - name: Time reference - validate chrony config syntax
       ansible.builtin.command: "chronyd -p -f {{ os_prep_chrony_conf_effective }}"
       register: chrony_config_check
@@ -381,6 +407,9 @@
         - (chrony_install.failed | default(false)) or (chrony_config.failed | default(false)) or (chrony_service.failed | default(false)) or ((chrony_config_check.rc | default(0)) != 0)
         - os_prep_fail_fast | bool
 
+    # ----- Block: Disable unnecessary services -----
+    # Description: stop+mask os_prep_services_disable (avahi/cups/bluetooth defaults).
+    #   Fail-fast wired when os_prep_fail_fast=true; per-item failures logged.
     - name: Disable unnecessary services
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -416,6 +445,9 @@
         - disable_services_result.results | selectattr('failed') | list | length > 0
         - os_prep_fail_fast | bool
 
+    # ----- Block: SELinux (RedHat-family only) -----
+    # Description: disable SELinux on RHEL-family when os_prep_selinux_disable=true (containers
+    #   need it off for bind-mount-heavy steps). No-op on Debian-family.
     - name: Disable SELinux (RHEL-based only)
       ansible.posix.selinux:
         state: disabled
@@ -428,6 +460,10 @@
         msg: "SELinux: {{ 'disabled' if (selinux_result.changed | default(false)) else 'already disabled' }}"
       when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool and os_prep_log_level in ['info', 'debug']
 
+    # ----- Block: Swap off (all mechanisms) -----
+    # Description: swapoff now, unmount swap paths, comment fstab swap lines (prompt-gated),
+    #   mask systemd-swap + swap.target, stop/mask any active .swap units and zram generator.
+    #   Covers every way swap can come back on modern distros. Gated by os_prep_swap_off.
     - name: Disable swap - swapoff all
       ansible.builtin.command: swapoff -a
       when: os_prep_swap_off | bool
@@ -551,6 +587,10 @@
         - (swapoff_result.failed | default(false)) or (fstab_result.failed | default(false))
         - os_prep_log_level in ['warn', 'info', 'debug']
 
+    # ----- Block: SSH compatibility report (read-only) -----
+    # Description: reads PermitRootLogin/PasswordAuthentication/AllowUsers etc. and logs them.
+    #   NEVER edits sshd_config (no hardening anywhere in this project) — fix manually if
+    #   Ansible cannot connect due to sshd restrictions.
     - name: SSH compatibility - read sshd settings (check only, never edits)
       ansible.builtin.shell: |
         set -o pipefail

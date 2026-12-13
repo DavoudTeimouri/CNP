@@ -3,10 +3,14 @@
 #   /workspace/projects/squid/ on that host. HTTPS port only rendered when TLS cert set.
 # Usage: template only — edit squid_* vars in ops/ansible/vars/main.yml.
 # Advanced knobs: vars/main.yml squid_* (ports, ACLs, cache, max object, DNS, refresh). All paths under /workspace/projects/squid/.
+# -- Block: Ports --
+# Description: HTTP proxy port always; HTTPS (ssl-bump-less TLS accept) only with cert files present.
 http_port {{ squid_http_port }}
 {% if artifact_tls_cert | length > 0 %}
 https_port {{ squid_https_port }} cert={{ artifact_data_root }}/squid/tls/tls.crt key={{ artifact_data_root }}/squid/tls/tls.key
 {% endif %}
+# -- Block: Cache --
+# Description: aufs cache dir sized by squid_cache_gb (MB) with L1/L2 dirs; cache_mem RAM cap separate.
 cache_dir aufs {{ artifact_data_root }}/squid/squid-cache {{ squid_cache_gb * 1024 }} {{ squid_cache_l1 }} {{ squid_cache_l2 }}
 cache_mem {{ squid_cache_mem_mb }} MB
 maximum_object_size {{ squid_max_object_size }}
@@ -16,6 +20,9 @@ cache_log {{ artifact_data_root }}/squid/logs/cache.log
 cache_store_log stdio:{{ artifact_data_root }}/squid/logs/store.log
 coredump_dir {{ artifact_data_root }}/squid/squid-cache
 pid_filename {{ artifact_data_root }}/squid/squid.pid
+# -- Block: ACLs + access rules --
+# Description: squid_acls rendered as acl lines, then http_access rules in order, final deny all.
+#   Edit lists in vars/main.yml (localnet/safe_ports/ssl_ports defaults).
 {% for acl in squid_acls %}
 acl {{ acl.name }} {{ acl.type }} {{ acl.value }}
 {% endfor %}
@@ -26,6 +33,9 @@ http_access deny all
 forwarded_for {{ 'on' if squid_forwarded_for else 'off' }}
 via {{ 'on' if squid_via else 'off' }}
 dns_nameservers {{ squid_dns_servers | join(' ') }}
+# -- Block: Freshness + headers --
+# Description: refresh_patterns control cache expiry per object type; header_access strips
+#   sensitive headers by default except allow-listed ones (Authorization etc. allowed for registries).
 refresh_pattern ^ftp: {{ squid_refresh_ftp }}
 refresh_pattern {{ squid_refresh_default }}
 visible_hostname {{ squid_visible_hostname | default('squid-proxy') }}

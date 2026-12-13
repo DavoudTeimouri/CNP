@@ -3,6 +3,7 @@
 An Ansible-driven guide for building a cloud-native stack on enterprise Linux — control node first, then artifact repository, then infrastructure — step by step, reproducibly, from one server.
 
 ## About this repository
+<!-- Section: About this repository -->
 
 **What it is.** A step-by-step build guide plus the automation to execute it. Each step prepares one role on one host, then moves on; you always know exactly what just ran, what it touched, and how to revert it.
 
@@ -18,18 +19,20 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 **Scope today:** Step 0 (Operation Server) and Step 1 (Artifact Repository Manager) detailed below; infrastructure layers follow step by step.
 
 ## Prerequisites
+<!-- Section: Prerequisites -->
 
 - Operation server: any supported Debian-family or RedHat-family release (see [Supported operating systems](docs/supported-os.md))
 - Root access on operation server via `sudo su -` (no extra user created)
 - Reachable repositories on operation server — checked by bootstrap preflight before installing; Internet/default repos unless `PKG_SOURCE=internal` preset (see [Required repositories](docs/step-0-operation-server.md#required-repositories-checked-before-anything-installs))
 
 ## Steps
+<!-- Section: Steps -->
 
 ### Step 0: Prepare the Operation Server
 
 Control-node bootstrap, workspace, and OS preparation (vault optional). Start here — nothing else runs without it.
 
-- **Runs:** `ops/bootstrap-op-server.sh` (11 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` (common prep only) from the clone at `/workspace/ansible`.
+- **Runs:** `ops/bootstrap-op-server.sh` (10 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` (common prep only) from the clone at `/workspace/ansible`.
 - **Preflight first:** prints effective config and checks OS repo, PyPI, and GitHub (when clone needed) — stops before installing anything if any required repo is unreachable. Internal OS mirror via preset `PKG_SOURCE=internal INTERNAL_MIRROR_URL=...` only.
 - **Creates:** Ansible (pinned via pip, `--break-system-packages`), `/workspace/{ansible,playbooks,inventory,backups,scripts}`, root SSH key, SSH compatibility check (no edits), repo clone. Vault password file only if `USE_VAULT=yes`. Chrony keeps distro defaults — only NTP servers change.
 - **Safety:** every config write prompts or backs up first; re-runs skip existing clone/key and never clobber silently. Vault (if enabled) via hidden `read -rsp` prompt — never plain `echo` passwords. Ansible otherwise runs as root/sudoer (`become: yes`).
@@ -55,6 +58,7 @@ Harbor (recommended), Nexus, or Squid proxy — or skip and use an existing arti
 Infrastructure layers added step by step on the same model: role prep → checks → user-versioned deploy → documented use.
 
 ## Playbook usage
+<!-- Section: Playbook usage -->
 
 All commands run **from the Operation Server** (`/workspace/ansible`) as root or a sudoer user (`become: yes` in every playbook). Add `--vault-password-file /workspace/.vault_pass` **only** if you enabled vault (`USE_VAULT=yes`); otherwise no flag. Verify first with `--check --diff` where shown.
 
@@ -71,6 +75,7 @@ All commands run **from the Operation Server** (`/workspace/ansible`) as root or
 Shared building blocks (not run directly): `ops/ansible/os-prep-common.yml` (imported by every wrapper), `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`).
 
 ## Inventory and host roles
+<!-- Section: Inventory and host roles -->
 
 Inventory (`inventory.yml` at repo root, cloned to `/workspace/ansible/inventory.yml` on the Operation Server) is the only place that answers two questions: **which hosts exist** and **what role each host plays**. Playbooks never guess these — they run `hosts: all` and you scope with `-l`, and role wrappers hardcode `role_name` per play.
 
@@ -142,12 +147,14 @@ all:
 ```
 
 ## Supported operating systems
+<!-- Section: Supported operating systems -->
 
 Any Debian-family (`apt`) or RedHat-family (`dnf`) release — code branches only on `ansible_os_family`. Full list, current majors, and known exclusions:
 
 → [Supported operating systems](docs/supported-os.md)
 
 ## Support
+<!-- Section: Support -->
 
 Open an issue on GitHub for bugs or feature requests.
 Last updated: 2025-12-13

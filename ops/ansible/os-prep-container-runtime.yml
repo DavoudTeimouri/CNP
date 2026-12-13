@@ -28,6 +28,9 @@
       delegate_to: localhost
 
   tasks:
+    # ----- Block: Runtime choice -----
+    # Description: prompt (1 Docker / 2 Podman) or preset -e container_runtime=...; resolves
+    #   to container_runtime_effective and fails fast on invalid values before touching anything.
     - name: Container runtime - prompt user to choose runtime
       ansible.builtin.pause:
         prompt: "Container runtime: [1] Docker [2] Podman [1]: "
@@ -66,6 +69,9 @@
         msg: "Runtime choice: {{ container_runtime_effective }}{{ ' - FAILED' if container_choice_result.failed | default(false) else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
+    # ----- Block: Runtime sysctl + max_map_count floor -----
+    # Description: apply sysctl/container-runtime.yml bridge/backlog/port-range deltas, then
+    #   vm.max_map_count=262144 only-if-low (never lowers higher distro defaults).
     - name: Container runtime - apply role sysctl (sysctl/container-runtime.yml)
       ansible.posix.sysctl:
         name: "{{ item.key }}"
@@ -94,6 +100,9 @@
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
       failed_when: false
 
+    # ----- Block: Runtime packages + Compose check -----
+    # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
+    #   then actually verify Compose exists (docker compose / podman-compose) — warn only.
     - name: Container runtime - install packages
       ansible.builtin.package:
         name: "{{ container_runtime_packages[container_runtime_effective][ansible_os_family] | default([]) }}"
@@ -121,6 +130,10 @@
         - os_prep_log_level in ['warn', 'info', 'debug']
 
     # ----- Docker config -----
+    # ----- Block: Docker configuration -----
+    # Description: /etc/docker dirs, daemon.json (stat -> prompt before overwrite -> render with
+    #   backup, handler restarts Docker), optional proxy drop-in, enable+start docker service.
+    #   daemon.json carries log/storage drivers, bip+pools, MTU, mirrors/insecure registries.
     - name: Docker - create config/data dirs
       ansible.builtin.file:
         path: "{{ item }}"
@@ -223,6 +236,9 @@
         - os_prep_log_level in ['info', 'debug']
 
     # ----- Podman config -----
+    # ----- Block: Podman configuration -----
+    # Description: /etc/containers dirs, registries.conf (stat -> prompt -> render with backup;
+    #   locations deduped, scheme stripped), containers.conf (log/DNS/backend), enable podman svc.
     - name: Podman - create config dirs
       ansible.builtin.file:
         path: "{{ item }}"

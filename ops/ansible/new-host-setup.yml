@@ -9,6 +9,8 @@
 # Notes: Prefer a dedicated os-prep-<role>.yml wrapper for real roles (explicit order).
 #   This generic path exists for ad-hoc/future roles without a wrapper yet.
 
+# Blocks: [1] role fact -> [2] packages -> [3] services -> [4] load sysctl/<role>.yml ->
+#   [5] apply sysctl -> [6] summary log. Included only via os_prep_new_host_setup=true.
 - name: New host - set role fact
   ansible.builtin.set_fact:
     new_host_role: "{{ os_prep_new_host_role | default(os_prep_role) }}"
@@ -39,6 +41,9 @@
   failed_when: false
   changed_when: new_host_services_result.changed | default(false)
 
+# -- Block: sysctl (load + apply) --
+# Description: include_vars sysctl/<new_host_role>.yml (fails soft if absent), then apply
+#   <role>_sysctl dict via lookup('vars', ...) so ANY future role works without editing here.
 - name: New host - load role sysctl file
   ansible.builtin.include_vars:
     file: "sysctl/{{ new_host_role }}.yml"

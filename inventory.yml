@@ -5,11 +5,14 @@
 #   section 'Inventory and host roles'. Add target servers as you prepare them.
 all:
   children:
+    # Group: operation_server — Step 0 control node (local connection, runs all playbooks).
     operation_server:
       hosts:
         op-server:
           ansible_host: 127.0.0.1
           ansible_connection: local
+    # Example target nodes — uncomment and set IPs after provisioning (one group per role,
+    #   group name advertises the role; scope runs with -l <group>|<host>). See README roles table.
     # Example target nodes — uncomment and set IPs after provisioning:
     # control_plane:
     #   hosts:

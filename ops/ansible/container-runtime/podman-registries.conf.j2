@@ -5,6 +5,9 @@
 # unqualified-search-registries: short names (docker.io etc.) resolve here first (host[:port], no scheme).
 unqualified-search-registries = [{% for r in container_registry_mirrors %}"{{ r | regex_replace('^https?://', '') | regex_replace('/.*$', '') }}"{% if not loop.last %}, {% endif %}{% endfor %}]
 
+# -- Block: Registry flags --
+# Description: per-registry entries; insecure list first, mirrors second, duplicates deduped
+#   (same host in both lists renders once — Podman rejects duplicate locations).
 {% set seen = [] %}
 {% for reg in container_insecure_registries %}
 {% set loc = reg | regex_replace('^https?://', '') | regex_replace('/.*$', '') %}

@@ -5,6 +5,7 @@
 The operation server is the control node. Everything runs from here.
 
 ## Requirements
+<!-- Section: Requirements -->
 
 | Item | Value |
 |------|-------|
@@ -14,6 +15,7 @@ The operation server is the control node. Everything runs from here.
 | Network | Static IP or reserved DHCP, outbound to required repositories (preflight-checked) |
 
 ## Required repositories (checked before anything installs)
+<!-- Section: Required repositories (checked before anything installs) -->
 
 Bootstrap does **not ask** Internet vs internal. Before installing anything it prints the effective configuration and checks every required repository. If any required repo is unreachable, bootstrap stops with the failing URLs and installs nothing.
 
@@ -47,6 +49,7 @@ Backups: `/etc/apt/sources.list.bak.<ts>` / `/etc/yum.repos.d.bak.<ts>/`. Revert
 > Only OS packages use the mirror. PyPI and GitHub are still required and checked; if unavailable bootstrap stops. Fully offline bootstrap (internal PyPI + local repo copy) is not implemented yet.
 
 ## Future-run safety (accidental-overwrite protection)
+<!-- Section: Future-run safety (accidental-overwrite protection) -->
 
 Preflight prints OS, package source, workspace/vault/repo/key state before installing anything. Later steps keep the protection:
 
@@ -57,6 +60,7 @@ Preflight prints OS, package source, workspace/vault/repo/key state before insta
 - Internal mirror: originals backed up before write; revert = delete `cnp-internal.*`
 
 ## Workspace on the Operation Server
+<!-- Section: Workspace on the Operation Server -->
 
 ```text
 /workspace/                       # Operation Server host layout (Step 0)
@@ -71,6 +75,7 @@ Preflight prints OS, package source, workspace/vault/repo/key state before insta
 ```
 
 ## Download or Clone
+<!-- Section: Download or Clone -->
 
 ```bash
 # Option A: Clone via SSH (recommended)
@@ -88,6 +93,7 @@ export REPO_ROOT=$(pwd)
 ```
 
 ## Run bootstrap
+<!-- Section: Run bootstrap -->
 
 ```bash
 # SSH into the VM, then switch to root (no extra user is created)
@@ -98,6 +104,7 @@ bash ops/bootstrap-op-server.sh
 ```
 
 ## Vault (optional)
+<!-- Section: Vault (optional) -->
 
 Vault is **opt-in** — default flow needs no vault at all. Ansible connects as **root** (local on Operation Server; SSH key on targets) or as a **sudoer user** with `become: yes` (playbooks already set). No `--vault-password-file` flag by default; secrets via `-e` vars.
 
@@ -113,6 +120,7 @@ chmod 600 /workspace/.vault_pass
 Encrypted credentials live in `group_vars/all/vault.yml`; the password file is never committed. Without vault, that file is simply not decrypted — remove/ignore it so playbooks don't try to load it.
 
 ## Create inventory
+<!-- Section: Create inventory -->
 
 Create `inventory.yml` at repo root:
 
@@ -131,6 +139,7 @@ all:
 ```
 
 ## Run OS preparation
+<!-- Section: Run OS preparation -->
 
 ```bash
 # Run OS preparation (still as root):
@@ -138,7 +147,8 @@ cd $REPO_ROOT
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml  # add --vault-password-file only if vault enabled
 ```
 
-## What bootstrap does (11 steps)
+## What bootstrap does (10 steps)
+<!-- Section: What bootstrap does (10 steps) -->
 
 1. Detect OS (any Debian-family or RedHat-family `ID` in `/etc/os-release`)
 2. Show + check required repositories and configuration; stop if any unavailable (nothing installed)
@@ -154,6 +164,7 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml  # add --vault-passwor
 Every step: logged, `failed_when: false` pattern in playbooks, config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
 
 ## Configuration
+<!-- Section: Configuration -->
 
 All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
 
@@ -166,6 +177,7 @@ All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
 | `os_prep_swap_off` | true | disable swap |
 
 ## Mandatory Logging & Error Handling
+<!-- Section: Mandatory Logging & Error Handling -->
 
 All playbooks follow unified framework:
 
@@ -176,6 +188,7 @@ All playbooks follow unified framework:
 5. Config overwrite prompts ask before overwriting existing files
 
 ## Maintenance
+<!-- Section: Maintenance -->
 
 ### Update bootstrap tools
 
@@ -207,6 +220,7 @@ cp -a /workspace/backups/ /workspace/backups.prev/
 ```
 
 ## Troubleshooting
+<!-- Section: Troubleshooting -->
 
 ### Bootstrap fails: "externally-managed-environment" (PEP 668)
 

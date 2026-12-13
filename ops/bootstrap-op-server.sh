@@ -9,7 +9,7 @@
 #   sudo su - && bash ops/bootstrap-op-server.sh
 #   USE_VAULT=yes bash ops/bootstrap-op-server.sh            # also create /workspace/.vault_pass
 #   PKG_SOURCE=internal INTERNAL_MIRROR_URL=<mirror> bash ops/bootstrap-op-server.sh
-# Notes: 11 logged steps (TOTAL_STEPS must equal log_step count). Re-runs are safe: existing
+# Notes: 10 logged steps (TOTAL_STEPS must equal log_step call count). Re-runs are safe: existing
 #   clone/key are kept, config overwrites prompt/backup first. Log: /var/log/op-server-bootstrap.log.
 #   Full detail: docs/step-0-operation-server.md.
 
@@ -45,7 +45,7 @@ else
 fi
 
 STEP=0
-TOTAL_STEPS=11
+TOTAL_STEPS=10
 ERRORS=0
 WARNINGS=0
 START_TIME=$(date +%s)
@@ -324,8 +324,9 @@ fi
 log_info "Root public key (distribute to target nodes):"
 log_raw "$(cat "${ROOT_SSH_DIR}/id_ed25519.pub")"
 
-# 7. Vault password file (OPTIONAL — only if you use ansible-vault secrets)
-# Default: skip. Ansible runs as root/sudoer over SSH; secrets via -e/vault only if enabled.
+# 7. Vault password file (OPTIONAL — only if you use ansible-vault secrets).
+#    Default: skip. Ansible runs as root/sudoer over SSH; secrets via -e/vault only if enabled.
+#    Existing file prompts before overwrite; generated value is random — replace it, chmod 600.
 # Enable: USE_VAULT=yes bash ops/bootstrap-op-server.sh
 log_step "Vault password file (optional)"
 VAULT_PASS_FILE=/workspace/.vault_pass
@@ -350,7 +351,8 @@ else
   log_info "Vault disabled (USE_VAULT=no, default). Skipping ${VAULT_PASS_FILE}; pass secrets via -e or enable USE_VAULT=yes."
 fi
 
-# 8. Check SSH compatibility for control-node role (check only — no hardening, no edits)
+# 8. Check SSH compatibility for control-node role (check only — no hardening, no edits).
+#    Reports PermitRootLogin/PasswordAuthentication; warns only. Never touches sshd_config.
 log_step "Checking SSH compatibility"
 SSHD_CONFIG=/etc/ssh/sshd_config
 if [[ -f "$SSHD_CONFIG" ]]; then
@@ -371,7 +373,8 @@ else
   log_warn "No ${SSHD_CONFIG} found — cannot verify SSH settings (no changes made)."
 fi
 
-# 9. Clone this repo (if not already present)
+# 9. Clone this repo (if not already present) to /workspace/ansible — every playbook run
+#    happens from this clone on the Operation Server. Skipped when .git already exists.
 log_step "Cloning repository"
 REPO_DIR=/workspace/ansible
 if [[ ! -d "$REPO_DIR/.git" ]]; then
@@ -381,7 +384,8 @@ else
   echo "Repository already cloned at $REPO_DIR."
 fi
 
-# 10. Verify all required tools are available
+# 10. Verify all required tools are available (ansible-playbook/galaxy, pip3, yq, curl,
+#    wget, jq, git). Failure = bootstrap incomplete; fix from the log before Step 0 prep.
 log_step "Verifying required tools"
 run_cmd "Verifying required tools" bash -c '
   for cmd in ansible-playbook ansible-galaxy pip3 yq curl wget jq git; do

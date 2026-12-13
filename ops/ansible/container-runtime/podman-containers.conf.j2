@@ -9,6 +9,9 @@ log_size_max = {{ container_log_max_size | regex_replace('m$', '') | int * 1024 
 dns_bind_port = {{ container_dns_bind_port }}
 default_sysctls = []
 
+# -- Block: Engine --
+# Description: OCI runtime (crun) + network backend (netavark|cni). Containers section above
+#   carries log driver/size + DNS bind port. Edit via container_* vars only.
 [engine]
 runtime = "crun"
 network_backend = "{{ container_network_backend }}"

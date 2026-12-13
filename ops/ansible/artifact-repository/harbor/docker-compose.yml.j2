@@ -5,6 +5,7 @@
 #   Versions are user-chosen (latest or vX.Y.Z); offline deploys use pull_policy: never.
 # Advanced knobs: vars/main.yml harbor_* (versions, passwords-vault-only, TLS, quotas, log rotation, proxy-cache upstreams).
 services:
+# Service: log — Harbor log shipper (rsyslog). Host logs/ bind-mounted to /var/log + /var/log/docker.
   log:
     image: goharbor/harbor-log:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -20,6 +21,8 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: registry — OCI image storage (distribution registry). data/registry -> /storage (rw);
+#   static config/registry -> /etc/registry (ro). Upstream of proxy-cache replication.
   registry:
     image: goharbor/registry-photon:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -37,6 +40,7 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: registryctl — registry garbage-collection/control API. Shares /storage with registry.
   registryctl:
     image: goharbor/harbor-registryctl:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -55,6 +59,7 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: postgres — Harbor metadata DB (PostgreSQL). data/database -> data dir (rw,z); password via var.
   postgres:
     image: goharbor/harbor-db:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -74,6 +79,7 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: portal — Angular web UI (served by proxy at /). Stateless.
   portal:
     image: goharbor/harbor-portal:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -88,6 +94,8 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: core — Harbor API/UI backend. Holds admin/LDAP/SMTP/token env; data/core -> /config (rw).
+#   Optional deploy.resources limits via harbor_core_cpu_limit/mem_limit (512M reservation).
   core:
     image: goharbor/harbor-core:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -160,6 +168,7 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: jobservice — async jobs (GC, replication, scan). WORKER_POOL_SIZE = worker pool (validated 1..100).
   jobservice:
     image: goharbor/harbor-jobservice:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -185,6 +194,7 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: redis — cache/queue broker. data/redis -> /data (rw,z); maxmemory via harbor_redis_maxmemory.
   redis:
     image: goharbor/redis-photon:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -205,6 +215,8 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Service: proxy — nginx edge (only published ports). config/proxy -> /etc/nginx (rw); TLS files
+#   mounted only when artifact_tls_cert set. HTTP always, HTTPS conditional.
   proxy:
     image: goharbor/nginx-photon:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
@@ -234,6 +246,7 @@ services:
       options:
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
+# Networks: single bridge `harbor` — services reach each other by service name (core->postgres etc.).
 networks:
   harbor:
     driver: bridge

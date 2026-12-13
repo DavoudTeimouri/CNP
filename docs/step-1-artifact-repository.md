@@ -5,6 +5,7 @@
 Run from the Operation Server against the target server. You may skip this step entirely and use an existing artifact repository or the Internet for later steps.
 
 ## Choose a manager
+<!-- Section: Choose a manager -->
 
 Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 
@@ -23,6 +24,7 @@ All customization variables are printed at play start. Override with `-e` or `op
 - **Squid:** `squid_http_port`/`squid_https_port`, `squid_cache_gb`/`squid_cache_mem_mb`, `squid_max_object_size`/`squid_min_object_size`, `squid_cache_l1`/`squid_cache_l2`, `squid_dns_servers`, `squid_forwarded_for`/`squid_via`, `squid_acls`, `squid_http_access_rules`, refresh patterns
 
 ## Prepare target OS
+<!-- Section: Prepare target OS -->
 
 ```bash
 # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
@@ -36,6 +38,7 @@ Artifact-repository sysctl (trimmed to non-default values only): bridge/ip forwa
 Deploy playbook prints a disk **recommendation** (`artifact_min_free_gb`, default 100 GB — informational only, never blocks deploy), checks artifact ports free, and checks container runtime is present (does not install it ad hoc — prepare first with [Container Runtime Preparation](container-runtime.md): `os-prep-container-runtime.yml -e container_runtime=docker|podman` with your bridge/pool/mirrors/insecure registries).
 
 ## Resource recommendations
+<!-- Section: Resource recommendations -->
 
 Informational only — printed at deploy start, never enforced (same model as disk). Enforce with Compose caps below only on small/shared hosts.
 
@@ -48,6 +51,7 @@ Informational only — printed at deploy start, never enforced (same model as di
 **Compose caps (opt-in, empty = unlimited):** `harbor_core_cpu_limit`/`harbor_core_mem_limit` render `deploy.resources.limits` (+ 512M reservation) on Harbor `core` only — other Harbor services stay uncapped by default. `nexus_cpu_limit`/`nexus_mem_limit` render limits (+ 4G reservation) on the Nexus service; container memory limit must exceed heap+direct or the JVM is OOM-killed. `harbor_jobservice_workers` (default `10`, valid 1–100) sets Harbor's jobservice worker pool via `WORKER_POOL_SIZE`.
 
 ## Host layout and volumes
+<!-- Section: Host layout and volumes -->
 
 On the **artifact-repository target host** (not the Operation Server), everything for this step lives under `/workspace/projects/<manager>/`. Data, configs, logs, and bind mounts stay host-visible folders — backup = copy the folder.
 
@@ -84,6 +88,7 @@ Container mounts (Harbor example — same pattern for Nexus/Squid):
 Rule: mounts containers must **write** to (data, core config, job logs, container logs, caches) are `rw`; only static shipped config (`config/registry`, `config/proxy`) stays `ro`.
 
 ## Deploy
+<!-- Section: Deploy -->
 
 ```bash
 # Interactive choice (+ manager/version prompts):
@@ -116,6 +121,7 @@ Update this table whenever defaults or tested pins change. `latest` floats — p
 If neither path works (no Internet, no tarball), the playbook logs exactly that and installs nothing usable — fix connectivity or supply the tar, then re-run. Squid choice needs no images (OS package), so it works offline from existing OS media/mirror.
 
 ## Use it
+<!-- Section: Use it -->
 
 - **Harbor:** login at `https://{{ artifact_hostname }}`, create a project, add proxy-cache replication rules for upstreams in `artifact_upstreams` (Docker Hub, Quay by default; list grows during the project), then `docker login`, tag, and push images.
 - **Nexus:** initial admin password in `{{ artifact_data_root }}/nexus/data/admin.password`; create docker hosted/proxy repositories for each upstream, then push/pull via the configured ports.

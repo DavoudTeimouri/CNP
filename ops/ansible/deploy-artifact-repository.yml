@@ -27,6 +27,10 @@
       delegate_to: localhost
 
   tasks:
+    # ----- Block: Choice + versions -----
+    # Description: prompt manager (Harbor/Nexus/Squid/Skip) and versions (Enter = latest),
+    #   or preset via -e. Resolves *_effective facts; invalid manager fails fast below.
+    #   Version prompts fire whenever the var is still 'latest' (even with preset manager).
     - name: Artifact - prompt user to choose manager
       ansible.builtin.pause:
         prompt: "Artifact manager: [1] Harbor [2] Nexus [3] Squid proxy only [4] Skip (use existing/internet) [1]: "
@@ -67,6 +71,10 @@
         artifact_compose_dir: "{{ artifact_data_root }}/{{ artifact_manager_effective }}"
       failed_when: false
 
+    # ----- Block: Image source (online vs offline tarball) -----
+    # Description: stat tarball candidates on the CONTROLLER (delegate localhost), resolve
+    #   online/offline. Offline solves chicken-and-egg: first manager images arrive via
+    #   `docker/podman load` instead of pulling from a registry that does not exist yet.
     - name: Artifact - locate offline image tarball (controller side)
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -159,6 +167,10 @@
           Deploy continues regardless — enlarge disk if images/data will exceed this.
       when: os_prep_log_level in ['info', 'debug']
 
+    # ----- Block: Preflight (recommendation only — never blocks) -----
+    # Description: fresh hardware facts for free-disk recommendation (artifact_min_free_gb,
+    #   informational), artifact ports-free check, container-runtime presence check + hint
+    #   command. Deploy continues regardless; runtime itself is prepared separately.
     - name: Artifact - check required ports free
       ansible.builtin.wait_for:
         port: "{{ item }}"
@@ -199,6 +211,11 @@
         - os_prep_log_level in ['info', 'debug']
 
     # ----- Compose/config overwrite handling (framework pattern) -----
+    # ----- Block: Data dirs + overwrite framework -----
+    # Description: create /workspace/projects/<manager>/ tree (data/config/logs/images), stat
+    #   compose files, prompt per existing file (or apply artifact_config_overwrite yes/no),
+    #   new files default yes. Decisions land in artifact_conf_overwrites dict consumed by
+    #   every render task below. Backups happen via template backup where enabled.
     - name: Artifact - create data directories
       ansible.builtin.file:
         path: "{{ item }}"
@@ -278,6 +295,9 @@
       failed_when: false
 
     # ----- Offline images (first install without an artifact repository yet) -----
+    # ----- Block: Offline image load -----
+    # Description: copy tarball controller->target, load with docker/podman load (runtime-aware),
+    #   fail fast with re-export instructions on rc != 0. Renders then use pull_policy: never.
     - name: Artifact - copy offline image tarball to target
       ansible.builtin.copy:
         src: "{{ artifact_offline_tar_found }}"
@@ -328,6 +348,10 @@
       failed_when: false
 
     # ----- Harbor -----
+    # ----- Block: Harbor deploy -----
+    # Description: validate jobservice workers (1..100), require admin+DB passwords (empty =
+    #   refuse), render compose (overwrite-gated), compose up (runtime-aware). Resources:
+    #   core limits opt-in via harbor_core_* vars; workers via WORKER_POOL_SIZE.
     - name: Harbor - validate worker count
       ansible.builtin.assert:
         that:
@@ -390,6 +414,10 @@
         - os_prep_log_level in ['info', 'debug']
 
     # ----- Nexus -----
+    # ----- Block: Nexus deploy -----
+    # Description: render single-service Compose (overwrite-gated), compose up (runtime-aware).
+    #   Heap/direct from nexus_* vars (Sonatype: -Xms=-Xmx, heap+direct <= 2/3 RAM);
+    #   CPU/mem limits opt-in via nexus_*_limit vars.
     - name: Nexus - render docker-compose.yml
       ansible.builtin.template:
         src: artifact-repository/nexus/docker-compose.yml.j2
@@ -428,6 +456,9 @@
         - os_prep_log_level in ['info', 'debug']
 
     # ----- Squid -----
+    # ----- Block: Squid deploy -----
+    # Description: OS package squid (no container image), render squid.conf (overwrite-gated;
+    #   HTTPS port only when TLS cert set), enable+restart service (distro unit name via var).
     - name: Squid - install package
       ansible.builtin.package:
         name: squid
@@ -484,6 +515,10 @@
         - os_prep_log_level in ['info', 'debug']
 
     # ----- Verify + teach -----
+    # ----- Block: Verify + teach -----
+    # Description: wait for HTTP port (Harbor 80/443 per vars, Nexus 8081), log ready/not-ready,
+    #   then print per-manager first-use instructions (projects/proxy-cache, docker repos,
+    #   proxy env/apt snippets) and the artifact_url conventions later steps consume.
     - name: Artifact - wait for manager
       ansible.builtin.wait_for:
         host: 127.0.0.1

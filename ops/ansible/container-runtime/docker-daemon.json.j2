@@ -2,6 +2,9 @@
    Description: log/storage drivers, bridge bip + address pools, MTU, live-restore,
    concurrency, insecure registries + mirrors. Rendered to /etc/docker/daemon.json.
    Usage: template only — edit vars in ops/ansible/vars/main.yml, never this file by hand.
+   Blocks: log-driver/log-opts (rotation), storage-driver (+data-root), bip/fixed-cidr (default bridge),
+   default-address-pools (user networks), mtu/live-restore, downloads/uploads concurrency,
+   insecure-registries, registry-mirrors.
    NOTE: JSON has no comments; this Jinja comment never reaches the output file. #}
 {
   "log-driver": "{{ container_log_driver }}",

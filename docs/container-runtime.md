@@ -5,6 +5,7 @@
 Any host that runs containers gets its runtime prepared **before** deploying workloads — Docker or Podman, chosen by you, customized by vars. This is **infrastructure every container host needs**, not a host role: an artifact-repository host's *role* is artifact-repository, it merely *needs* a runtime (wrappers import this playbook). Runs from the Operation Server; role wrappers import common prep first, then this file (`os-prep-artifact-repository.yml` already does common → runtime → role extras).
 
 ## Choose a runtime
+<!-- Section: Choose a runtime -->
 
 Playbook asks (preset to skip asking with `-e container_runtime=...`):
 
@@ -21,6 +22,7 @@ All customization variables are printed at play start. Override with `-e` or `op
 - **Egress proxy (pulls):** `container_http_proxy`/`container_https_proxy`/`container_no_proxy` → Docker systemd drop-in
 
 ## Prepare
+<!-- Section: Prepare -->
 
 ```bash
 # Standalone run (imports common prep first, then runtime):
@@ -51,11 +53,13 @@ What it does:
 Existing `daemon.json` / `registries.conf` prompt before overwrite; backups kept.
 
 ## Relation to other steps
+<!-- Section: Relation to other steps -->
 
 - **Bootstrap (Step 0)** installs **no** runtime — by design.
 - **Step 1 deploy** assumes a prepared runtime: it checks `docker/podman --version` and logs the exact prep command if missing (with insecure/mirror presets for your artifact host). It no longer installs Docker ad hoc.
 - **Compose note (Podman):** templates use `pull_policy` + bind mounts compatible with `podman-compose`; Docker-specific `depends_on`/`networks` behave the same. Pick runtime per host, deploy unchanged.
 
 ## Sysctl ownership
+<!-- Section: Sysctl ownership -->
 
 Runtime sysctl lives in `ops/ansible/sysctl/container-runtime.yml`, applied only here. Artifact-repository sysctl (`sysctl/artifact-repository.yml`) still applies on artifact hosts via its wrapper — overlapping bridge keys are identical by design, DB/JVM extras stay role-owned. Both files keep only non-default deltas; `vm.max_map_count` is a floor (262144) applied only-if-low.
