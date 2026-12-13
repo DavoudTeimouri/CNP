@@ -125,16 +125,20 @@
         - role_name is defined
         - os_prep_role_packages[role_name] is defined
         - os_prep_role_packages[role_name] | length > 0
+        - not (os_prep_new_host_setup | bool)
       register: role_packages_result
       failed_when: false
       changed_when: role_packages_result.changed
 
     - name: LOG - Role packages result
       ansible.builtin.debug:
-        msg: "Role packages ({{ role_name }}): {{ 'changed' if role_packages_result.changed else 'ok' }}{ ' - FAILED' if role_packages_result.failed else '' }}"
+        msg: "Role packages ({{ role_name }}): {{ 'changed' if (role_packages_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (role_packages_result.failed | default(false)) else '' }}"
       when:
         - os_prep_role_packages is defined
         - role_name is defined
+        - os_prep_role_packages[role_name] is defined
+        - os_prep_role_packages[role_name] | length > 0
+        - not (os_prep_new_host_setup | bool)
         - os_prep_log_level in ['info', 'debug']
 
     - name: Role-based services - enable role-specific services
@@ -148,16 +152,20 @@
         - role_name is defined
         - os_prep_role_services_enable[role_name] is defined
         - os_prep_role_services_enable[role_name] | length > 0
+        - not (os_prep_new_host_setup | bool)
       register: role_services_result
       failed_when: false
       changed_when: role_services_result.changed
 
     - name: LOG - Role services result
       ansible.builtin.debug:
-        msg: "Role services ({{ role_name }}): {{ role_services_result.results | selectattr('changed') | list | length }} changed, {{ role_services_result.results | selectattr('failed') | list | length }} failed"
+        msg: "Role services ({{ role_name }}): {{ (role_services_result.results | default([])) | selectattr('changed') | list | length }} changed, {{ (role_services_result.results | default([])) | selectattr('failed') | list | length }} failed"
       when:
         - os_prep_role_services_enable is defined
         - role_name is defined
+        - os_prep_role_services_enable[role_name] is defined
+        - os_prep_role_services_enable[role_name] | length > 0
+        - not (os_prep_new_host_setup | bool)
         - os_prep_log_level in ['info', 'debug']
 
     - name: Role-based sysctl - apply role-specific kernel parameters
@@ -173,16 +181,20 @@
         - role_name is defined
         - os_prep_role_sysctl[role_name] is defined
         - os_prep_role_sysctl[role_name] | length > 0
+        - not (os_prep_new_host_setup | bool)
       register: role_sysctl_result
       failed_when: false
       changed_when: role_sysctl_result.changed
 
     - name: LOG - Role sysctl result
       ansible.builtin.debug:
-        msg: "Role sysctl ({{ role_name }}): {{ role_sysctl_result.results | selectattr('changed') | list | length }} changed, {{ role_sysctl_result.results | selectattr('failed') | list | length }} failed"
+        msg: "Role sysctl ({{ role_name }}): {{ (role_sysctl_result.results | default([])) | selectattr('changed') | list | length }} changed, {{ (role_sysctl_result.results | default([])) | selectattr('failed') | list | length }} failed"
       when:
         - os_prep_role_sysctl is defined
         - role_name is defined
+        - os_prep_role_sysctl[role_name] is defined
+        - os_prep_role_sysctl[role_name] | length > 0
+        - not (os_prep_new_host_setup | bool)
         - os_prep_log_level in ['info', 'debug']
 
     - name: New host onboarding - run role-specific setup
