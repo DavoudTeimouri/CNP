@@ -24,7 +24,7 @@ All customization variables are printed at play start. Override with `-e` or `op
 
 ```bash
 ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
-  --vault-password-file /workspace/.vault_pass
+  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
 ```
 
 Role wrapper imports `os-prep-common.yml` first, then container-runtime infrastructure (`os-prep-container-runtime.yml` — Docker|Podman, not a role), then artifact-repository-role extras (packages/services from `vars/main.yml`; sysctl from `ops/ansible/sysctl/artifact-repository.yml` — `artifact_sysctl`). Each future role gets its own `os-prep-<role>.yml` wrapper + `sysctl/<role>.yml`; common logic stays shared and applies **no** sysctl.
@@ -74,12 +74,12 @@ Rule: mounts containers must **write** to (data, core config, job logs, containe
 ```bash
 # Interactive choice:
 ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
-  --vault-password-file /workspace/.vault_pass
+  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
 
 # Preset (pinned versions shown in vars; override freely, e.g.):
 ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
   -e artifact_manager=harbor -e harbor_version=2.13.2 \
-  --vault-password-file /workspace/.vault_pass
+  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
 ```
 
 Images are **user-chosen versions — default `latest`, never forced**. Playbook prompts for the version (press Enter for `latest`, or type a supported version like `2.13.2`); preset with `-e harbor_version=latest|2.13.2` / `-e nexus_version=latest|3.70.1` to skip asking. Harbor tags render as `latest` or `v<x.y.z>` automatically. Compose files are templated to `{{ artifact_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).

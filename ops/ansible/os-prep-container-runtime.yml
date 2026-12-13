@@ -3,7 +3,7 @@
 # runs containers (Docker or Podman) needs this, whatever its role is.
 # Usage (from Operation Server):
 #   ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
-#     --vault-password-file /workspace/.vault_pass
+#     (add --vault-password-file /workspace/.vault_pass ONLY if you enabled vault secrets; default: run as root/sudoer, no flag)
 #   # preset runtime + network/mirrors (no prompt):
 #   ansible-playbook ... -e container_runtime=docker \
 #     -e container_bridge_network=172.31.0.1/24 -e container_default_pool=172.30.0.0/16 \

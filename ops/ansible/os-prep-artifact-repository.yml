@@ -2,7 +2,7 @@
 # Artifact Repository Manager role — OS preparation (Step 1 target host)
 # Usage (from Operation Server):
 #   ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
-#     --vault-password-file /workspace/.vault_pass
+#     (add --vault-password-file /workspace/.vault_pass ONLY if you enabled vault secrets; default: run as root/sudoer, no flag)
 # Order: common prep -> container runtime (INFRASTRUCTURE, not a role:
 #   os-prep-container-runtime.yml docker|podman + sysctl/container-runtime.yml)
 #   -> artifact-repository role extras (sysctl/artifact-repository.yml).

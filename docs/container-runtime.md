@@ -23,19 +23,19 @@ All customization variables are printed at play start. Override with `-e` or `op
 ```bash
 # Interactive choice:
 ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
-  --vault-password-file /workspace/.vault_pass
+  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
 
 # Preset (no prompt), e.g. Docker + internal artifact repo as mirror/insecure:
 ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
   -e container_runtime=docker \
   -e 'container_insecure_registries=["artifacts.example.com:5000"]' \
   -e 'container_registry_mirrors=["https://artifacts.example.com"]' \
-  --vault-password-file /workspace/.vault_pass
+  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
 
 # Podman example:
 ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
   -e container_runtime=podman \
-  --vault-password-file /workspace/.vault_pass
+  # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
 ```
 
 What it does:

@@ -308,24 +308,31 @@ fi
 log_info "Root public key (distribute to target nodes):"
 log_raw "$(cat "${ROOT_SSH_DIR}/id_ed25519.pub")"
 
-# 7. Create vault password file
-log_step "Creating vault password file"
+# 7. Vault password file (OPTIONAL — only if you use ansible-vault secrets)
+# Default: skip. Ansible runs as root/sudoer over SSH; secrets via -e/vault only if enabled.
+# Enable: USE_VAULT=yes bash ops/bootstrap-op-server.sh
+log_step "Vault password file (optional)"
 VAULT_PASS_FILE=/workspace/.vault_pass
-if [[ -f "${VAULT_PASS_FILE}" ]]; then
-  read -r -p "Vault password file already exists at ${VAULT_PASS_FILE}. Overwrite? (yes/no): " OVERWRITE_VAULT
-  OVERWRITE_VAULT="${OVERWRITE_VAULT:-no}"
-  if [[ "${OVERWRITE_VAULT,,}" != "yes" ]]; then
-    log_info "Vault password file kept: ${VAULT_PASS_FILE}"
+USE_VAULT="${USE_VAULT:-no}"
+if [[ "${USE_VAULT,,}" == "yes" ]]; then
+  if [[ -f "${VAULT_PASS_FILE}" ]]; then
+    read -r -p "Vault password file already exists at ${VAULT_PASS_FILE}. Overwrite? (yes/no): " OVERWRITE_VAULT
+    OVERWRITE_VAULT="${OVERWRITE_VAULT:-no}"
+    if [[ "${OVERWRITE_VAULT,,}" != "yes" ]]; then
+      log_info "Vault password file kept: ${VAULT_PASS_FILE}"
+    else
+      run_cmd "Generating random vault password" bash -c "openssl rand -base64 32 > '${VAULT_PASS_FILE}'"
+      log_warn "Generated random vault password at ${VAULT_PASS_FILE} — REPLACE with your actual vault password"
+    fi
   else
     run_cmd "Generating random vault password" bash -c "openssl rand -base64 32 > '${VAULT_PASS_FILE}'"
     log_warn "Generated random vault password at ${VAULT_PASS_FILE} — REPLACE with your actual vault password"
   fi
+  chown root:root "$VAULT_PASS_FILE"
+  chmod 600 "$VAULT_PASS_FILE"
 else
-  run_cmd "Generating random vault password" bash -c "openssl rand -base64 32 > '${VAULT_PASS_FILE}'"
-  log_warn "Generated random vault password at ${VAULT_PASS_FILE} — REPLACE with your actual vault password"
+  log_info "Vault disabled (USE_VAULT=no, default). Skipping ${VAULT_PASS_FILE}; pass secrets via -e or enable USE_VAULT=yes."
 fi
-chown root:root "$VAULT_PASS_FILE"
-chmod 600 "$VAULT_PASS_FILE"
 
 # 8. Check SSH compatibility for control-node role (check only — no hardening, no edits)
 log_step "Checking SSH compatibility"
@@ -371,16 +378,17 @@ echo ""
 echo "=== Bootstrap Complete ==="
 echo ""
 echo "Next steps:"
-echo "1. REPLACE the vault password (hidden prompt, never echo a plain password or put it in shell history):"
+echo "0. (Optional, only if USE_VAULT=yes) REPLACE the vault password (hidden prompt, never echo a plain password or put it in shell history):"
 echo "   read -rsp \"Vault password: \" VAULT_PW && echo && umask 077 && printf %s \"\$VAULT_PW\" > /workspace/.vault_pass && unset VAULT_PW"
 echo "   chmod 600 /workspace/.vault_pass"
+echo "   Then add --vault-password-file /workspace/.vault_pass to playbook commands."
 echo ""
-echo "2. Distribute root SSH public key to all target nodes:"
+echo "1. Distribute root SSH public key to all target nodes:"
 echo "   cat /root/.ssh/id_ed25519.pub"
 echo "   # Add this key to ~/.ssh/authorized_keys on each target node"
 echo ""
-echo "3. Run OS preparation (still as root):"
+echo "2. Run OS preparation (still as root, no vault flag needed by default):"
 echo "   cd /workspace/ansible"
-echo "   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass"
+echo "   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml"
 echo ""
 echo "=== Bootstrap finished $(date) ==="

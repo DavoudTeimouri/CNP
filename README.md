@@ -9,7 +9,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 **How it works.**
 
 - **One control node does everything.** The *Operation Server* (Step 0) runs every playbook over SSH. Workstations never deploy anything directly.
-- **Bootstrap is one script.** `ops/bootstrap-op-server.sh` turns a fresh VM into a control node: checks required repositories first, installs Ansible, sets up vault, workspace, and SSH. No extra user — root via `sudo su -`.
+- **Bootstrap is one script.** `ops/bootstrap-op-server.sh` turns a fresh VM into a control node: checks required repositories first, installs Ansible, workspace, and SSH (vault optional). No extra user — root via `sudo su -`.
 - **Playbooks are role-based.** `os-prep.yml` prepares any server by role; later steps (`deploy-artifact-repository.yml`, …) each own one layer. Skippable steps install nothing and just document the conventions later steps consume.
 - **Safety by construction.** Preflight checks before installs, prompts before overwrites, timestamped backups, per-task logging with optional fail-fast.
 - **Per-host projects.** Whatever a step deploys lives on *that step's host* under `/workspace/projects/<project-name>/` — data, config, logs, and container bind mounts stay host-visible folders. Nothing project-specific is stored on the Operation Server except the guide and playbooks themselves (`/workspace/ansible/`).
@@ -27,13 +27,13 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 
 ### Step 0: Prepare the Operation Server
 
-Control-node bootstrap, vault, workspace, and OS preparation. Start here — nothing else runs without it.
+Control-node bootstrap, workspace, and OS preparation (vault optional). Start here — nothing else runs without it.
 
 - **Runs:** `ops/bootstrap-op-server.sh` (10 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` from the clone at `/workspace/ansible`.
 - **Preflight first:** prints effective config and checks OS repo, PyPI, and GitHub (when clone needed) — stops before installing anything if any required repo is unreachable. Internal OS mirror via preset `PKG_SOURCE=internal INTERNAL_MIRROR_URL=...` only.
-- **Creates:** Ansible (pinned via pip, `--break-system-packages`), `/workspace/{ansible,playbooks,inventory,backups,scripts}`, root SSH key, `/workspace/.vault_pass` (600, prompts before overwrite), SSH compatibility check (no edits), repo clone. Chrony keeps distro defaults — only NTP servers change.
-- **Safety:** every config write prompts or backs up first; re-runs skip existing clone/key and never clobber silently. Secure vault entry via hidden `read -rsp` prompt — never plain `echo` passwords.
-- **Then:** create `inventory.yml`, set your vault password, run OS prep. Role wrappers (`os-prep-<role>.yml` + `sysctl/<role>.yml`) own per-role packages/services/sysctl; common prep applies no sysctl.
+- **Creates:** Ansible (pinned via pip, `--break-system-packages`), `/workspace/{ansible,playbooks,inventory,backups,scripts}`, root SSH key, SSH compatibility check (no edits), repo clone. Vault password file only if `USE_VAULT=yes`. Chrony keeps distro defaults — only NTP servers change.
+- **Safety:** every config write prompts or backs up first; re-runs skip existing clone/key and never clobber silently. Vault (if enabled) via hidden `read -rsp` prompt — never plain `echo` passwords. Ansible otherwise runs as root/sudoer (`become: yes`).
+- **Then:** create `inventory.yml` (root or sudoer `ansible_user`), run OS prep — no vault flag needed. Role wrappers (`os-prep-<role>.yml` + `sysctl/<role>.yml`) own per-role packages/services/sysctl; common prep applies no sysctl.
 
 → [Step 0 guide](docs/step-0-operation-server.md) — requirements, repositories, safety, workspace, bootstrap steps, configuration, logging, maintenance, troubleshooting.
 
@@ -45,7 +45,7 @@ Harbor (recommended), Nexus, or Squid proxy — or skip and use an existing arti
 - **Pre-checks:** prints all customization vars + disk recommendation (`artifact_min_free_gb`, informational only — never blocks), ports free, checks runtime present (prepare via runtime playbook, not ad hoc).
 - **Deploys:** Docker Compose with **user-chosen versions** (prompt default `latest`; preset `-e harbor_version=` / `-e nexus_version=`; supported versions listed in Step 1 guide). Runtime itself prepared separately (`os-prep-container-runtime.yml`: Docker|Podman, bridge/pool, mirrors, insecure registries) — see [Container Runtime Preparation](docs/container-runtime.md). All data/config/logs are host bind-mounts under `/workspace/projects/<manager>/` — writable mounts `rw`, static config `ro`. Config files prompt before overwrite.
 - **First install:** online pulls pinned images direct from Docker Hub, or offline via pre-exported tarball (`artifact_image_source=offline`, `docker load`, `pull_policy: never`). Squid needs no images (OS package).
-- **Skip:** installs nothing; logs the `artifact_url`/insecure/vault conventions later steps consume. Use your existing artifact repository or Internet instead.
+- **Skip:** installs nothing; logs the `artifact_url`/insecure/credential conventions later steps consume. Use your existing artifact repository or Internet instead.
 - **After:** playbook prints how to use it — Harbor projects + proxy-cache replication for upstreams, Nexus docker repos, or Squid proxy env/apt snippets.
 
 → [Step 1 guide](docs/step-1-artifact-repository.md) — manager comparison, OS prep, host layout/volumes, deploy commands, use-it instructions.

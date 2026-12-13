@@ -3,7 +3,7 @@
 # Choose: harbor (recommended) | nexus | squid | skip.
 # Usage:
 #   ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
-#     --vault-password-file /workspace/.vault_pass
+#     (add --vault-password-file /workspace/.vault_pass ONLY if you enabled vault secrets; default: run as root/sudoer, no flag)
 #   # preset choice + versions (no prompt):
 #   ansible-playbook ... -e artifact_manager=harbor -e harbor_version=latest
 
@@ -119,7 +119,7 @@
           Step 1 skipped (artifact_manager=skip). Later steps use:
           artifact_url=https://{{ artifact_hostname }} (or your existing artifact repository),
           artifact_insecure={{ 'false' if artifact_tls_cert | length > 0 else 'true' }},
-          credentials from vault (artifact_admin_user={{ artifact_admin_user }}).
+          credentials via -e/vault-if-enabled (artifact_admin_user={{ artifact_admin_user }}).
           Nothing installed. Re-run with -e artifact_manager=harbor|nexus|squid to deploy.
       when: artifact_manager_effective == 'skip'
       register: artifact_skip_result
@@ -328,19 +328,19 @@
       failed_when: false
 
     # ----- Harbor -----
-    - name: Harbor - require admin/db passwords from vault
+    - name: Harbor - require admin/db passwords (via -e or vault)
       ansible.builtin.assert:
         that:
           - harbor_admin_password | length > 0
           - harbor_db_password | length > 0
-        fail_msg: "Set artifact_admin_password and harbor_db_password in vault (group_vars/all/vault.yml). Refusing to deploy Harbor with empty passwords."
+        fail_msg: "Set artifact_admin_password and harbor_db_password via -e (or vault if enabled: group_vars/all/vault.yml). Refusing to deploy Harbor with empty passwords."
       when: artifact_manager_effective == 'harbor'
       register: artifact_secrets_result
       failed_when: false
 
     - name: LOG - Harbor secrets check result
       ansible.builtin.debug:
-        msg: "Harbor secrets check: {{ 'ok' if artifact_secrets_result is succeeded else 'FAILED - set vault passwords' }}"
+        msg: "Harbor secrets check: {{ 'ok' if artifact_secrets_result is succeeded else 'FAILED - set passwords via -e or vault' }}"
       when:
         - artifact_manager_effective == 'harbor'
         - os_prep_log_level in ['info', 'debug']
@@ -496,7 +496,7 @@
     - name: LOG - How to use this artifact repository (Harbor)
       ansible.builtin.debug:
         msg: >-
-          Harbor at https://{{ artifact_hostname }} (admin user {{ artifact_admin_user }}, password from vault).
+          Harbor at https://{{ artifact_hostname }} (admin user {{ artifact_admin_user }}, password via -e/vault-if-enabled).
           1) Login web UI, create project (e.g. library). 2) Add proxy-cache replication for each upstream:
           {{ artifact_upstreams | map(attribute='name') | join(', ') }} (project -> Replication -> New rule -> proxy cache).
           3) Push: docker login {{ artifact_hostname }}; docker tag IMAGE {{ artifact_hostname }}/<project>/IMAGE:TAG; docker push {{ artifact_hostname }}/<project>/IMAGE:TAG.

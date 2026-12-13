@@ -67,10 +67,10 @@ os_prep_fail_fast: false           # if true, stop on first task failure
 os_prep_ignore_errors_default: false
 os_prep_config_overwrite: "prompt"
 
-# Credentials (encrypted via ansible-vault in group_vars/all/vault.yml)
+# Credentials: OPTIONAL vault (group_vars/all/vault.yml) or plain -e vars. Default flow uses NO vault: Ansible connects as root/sudoer user (inventory ansible_user + become). Enable vault only if you want encrypted secrets in repo.
 # os_prep_ssh_user:
 # os_prep_ssh_key_path:
-# os_prep_vault_password:
+# os_prep_vault_password:   # optional, only when vault enabled
 
 # Artifact Repository Manager (Step 1) — deploy-artifact-repository.yml
 # artifact_manager: prompt|harbor|nexus|squid|skip  (prompt default; preset to skip asking)
@@ -81,7 +81,7 @@ artifact_https_port: 443
 artifact_data_root: "/workspace/projects"   # mandatory: all project data under /workspace/projects/<name>/
 artifact_config_overwrite: "prompt"
 artifact_admin_user: "admin"
-artifact_admin_password: ""   # set in vault only (-e or vault.yml); never commit a real value
+artifact_admin_password: ""   # via -e (or vault if enabled); never commit a real value
 artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus/Squid
 artifact_tls_key: ""
 artifact_min_free_gb: 100      # recommendation only (printed, never enforced)
@@ -132,8 +132,8 @@ container_runtime_packages:
 harbor_version: "latest"
 harbor_data_volume: "/workspace/projects/harbor/data"
 harbor_admin_password: "{{ artifact_admin_password }}"
-harbor_db_password: ""       # vault only
-harbor_redis_password: "" # vault only
+harbor_db_password: ""       # via -e/vault-if-enabled
+harbor_redis_password: "" # via -e/vault-if-enabled
 harbor_enable_clair: true
 harbor_unsupported_ua: "docker-client"
 # Advanced Harbor
@@ -148,7 +148,7 @@ harbor_smtp_host: ""
 harbor_smtp_port: 25
 harbor_smtp_from: ""
 harbor_smtp_username: ""
-harbor_smtp_password: ""     # vault only
+harbor_smtp_password: ""     # via -e/vault-if-enabled
 harbor_smtp_ssl: false
 harbor_smtp_identity: ""
 harbor_token_expiration: 30  # minutes

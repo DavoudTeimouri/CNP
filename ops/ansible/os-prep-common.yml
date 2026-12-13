@@ -395,7 +395,7 @@
 
     - name: LOG - Swap handling summary
       ansible.builtin.debug:
-        msg: "Swap handling: swapoff={{ 'ok' if not swapoff_result.failed else 'failed' }}, fstab={{ 'ok' if not fstab_result.failed else 'failed' }}, systemd-swap={{ 'masked' if systemd_swap_result.changed else 'skipped' }}, swap.target={{ 'masked' if swap_target_result.changed else 'skipped' }}, active_units={{ active_swap_units.stdout_lines | length }}, zram={{ 'masked' if zram_result.changed else 'skipped' }}"
+        msg: "Swap handling: swapoff={{ 'ok' if not (swapoff_result.failed | default(false)) else 'failed' }}, fstab={{ 'ok' if not (fstab_result.failed | default(false)) else 'failed' }}, systemd-swap={{ 'masked' if systemd_swap_result.changed else 'skipped' }}, swap.target={{ 'masked' if swap_target_result.changed else 'skipped' }}, active_units={{ active_swap_units.stdout_lines | length }}, zram={{ 'masked' if zram_result.changed else 'skipped' }}"
       when: os_prep_swap_off | bool and os_prep_log_level in ['info', 'debug']
 
     - name: Warn for swap handling failures
@@ -403,7 +403,7 @@
         msg: "WARNING: Swap handling had failures - check task output"
       when:
         - os_prep_swap_off | bool
-        - swapoff_result.failed or fstab_result.failed
+        - (swapoff_result.failed | default(false)) or (fstab_result.failed | default(false))
         - os_prep_log_level in ['warn', 'info', 'debug']
 
     - name: SSH compatibility - read sshd settings (check only, never edits)
@@ -419,7 +419,7 @@
 
     - name: LOG - SSH compatibility for this role (no changes made)
       ansible.builtin.debug:
-        msg: "SSH compat (role={{ role_name | default('common') }}): {{ ssh_compat_raw.stdout | default('unreadable') | replace(chr(10), '; ') }} — playbook changed nothing; fix manually if Ansible cannot connect."
+        msg: "SSH compat (role={{ role_name | default('common') }}): {{ ssh_compat_raw.stdout | default('unreadable') | regex_replace('\\n', '; ') }} — playbook changed nothing; fix manually if Ansible cannot connect."
       when: os_prep_log_level in ['info', 'debug']
       failed_when: false
 

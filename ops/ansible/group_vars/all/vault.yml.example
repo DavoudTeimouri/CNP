@@ -1,0 +1,5 @@
+# OPTIONAL vault example — rename to vault.yml and encrypt with ansible-vault only if you enable vault.
+# Default flow: no vault needed (root/sudoer SSH, secrets via -e). This .example file is never auto-loaded.
+# artifact_admin_password: ""
+# harbor_db_password: ""
+# harbor_redis_password: ""

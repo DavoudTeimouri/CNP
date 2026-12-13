@@ -48,7 +48,7 @@ Backups: `/etc/apt/sources.list.bak.<ts>` / `/etc/yum.repos.d.bak.<ts>/`. Revert
 
 Preflight prints OS, package source, workspace/vault/repo/key state before installing anything. Later steps keep the protection:
 
-- `/workspace/.vault_pass`: prompts before overwrite
+- `/workspace/.vault_pass` (only if vault enabled): prompts before overwrite
 - `/etc/ssh/sshd_config`: timestamped backup + prompt before overwrite
 - Repo clone: skipped if `/workspace/ansible/.git` exists (no clobber)
 - Root SSH key: kept if present
@@ -58,7 +58,7 @@ Preflight prints OS, package source, workspace/vault/repo/key state before insta
 
 ```text
 /workspace/                       # Operation Server host layout (Step 0)
-├── .vault_pass                   # vault password, chmod 600, never committed
+├── .vault_pass                   # OPTIONAL vault password (only if vault enabled)
 ├── ansible/                      # this repo clone (control node working dir)
 ├── playbooks/                    # local playbooks
 ├── inventory/                    # inventory files
@@ -91,20 +91,24 @@ export REPO_ROOT=$(pwd)
 # SSH into the VM, then switch to root (no extra user is created)
 sudo su -
 
-# Run bootstrap (installs Python, Ansible, sets up vault)
-bash ops/bootstrap-op-server.sh  # checks required repos first, stops if unavailable
+# Run bootstrap (installs Python, Ansible; checks required repos first)
+bash ops/bootstrap-op-server.sh
 ```
 
-## Set the vault password
+## Vault (optional)
 
-Bootstrap generates a random password at `/workspace/.vault_pass` — replace it with your own via hidden prompt (never `echo` a plain password; it lands in shell history):
+Vault is **opt-in** — default flow needs no vault at all. Ansible connects as **root** (local on Operation Server; SSH key on targets) or as a **sudoer user** with `become: yes` (playbooks already set). No `--vault-password-file` flag by default; secrets via `-e` vars.
+
+Enable only if you want encrypted secrets in the repo:
 
 ```bash
+USE_VAULT=yes bash ops/bootstrap-op-server.sh   # generates /workspace/.vault_pass
 read -rsp "Vault password: " VAULT_PW && echo && umask 077 && printf %s "$VAULT_PW" > /workspace/.vault_pass && unset VAULT_PW
 chmod 600 /workspace/.vault_pass
+# then add --vault-password-file /workspace/.vault_pass to playbook commands
 ```
 
-Credentials live in `group_vars/all/vault.yml`, encrypted via ansible-vault. The password file is never committed.
+Encrypted credentials live in `group_vars/all/vault.yml`; the password file is never committed. Without vault, that file is simply not decrypted — remove/ignore it so playbooks don't try to load it.
 
 ## Create inventory
 
@@ -113,6 +117,9 @@ Create `inventory.yml` at repo root:
 ```yaml
 ---
 all:
+  vars:
+    ansible_user: root          # or your sudoer user; playbooks use become: yes
+    ansible_become: true
   children:
     operation_server:
       hosts:
@@ -126,7 +133,7 @@ all:
 ```bash
 # Run OS preparation (still as root):
 cd $REPO_ROOT
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml  # add --vault-password-file only if vault enabled
 ```
 
 ## What bootstrap does (10 steps)
@@ -137,7 +144,7 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file 
 4. Install Ansible via pip (`--break-system-packages`, PEP 668)
 5. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `root:root`
 6. Generate ed25519 SSH key for `root` (public key shown)
-7. Create `/workspace/.vault_pass` (asks before overwrite)
+7. Vault password file — OPTIONAL, skipped unless `USE_VAULT=yes`
 8. Check SSH compatibility for control-node role (check only — no hardening, no edits)
 9. Clone repo to `/workspace/ansible` if missing
 10. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
@@ -173,7 +180,7 @@ All playbooks follow unified framework:
 
 ```bash
 sudo su - && bash ops/bootstrap-op-server.sh
-# Re-run is safe: existing vault/SSH configs prompt before overwrite,
+# Re-run is safe: existing configs prompt before overwrite,
 # timestamped backups (.bak.<ts>) are kept for revert.
 ```
 
@@ -193,8 +200,8 @@ ls /etc/yum.repos.d.bak.* 2>/dev/null
 # Revert internal-repo config:
 rm -f /etc/apt/sources.list.d/cnp-internal.list /etc/yum.repos.d/cnp-internal.repo
 
-# Vault password lives outside repo:
-ls -l /workspace/.vault_pass   # chmod 600, owned by root
+# Vault password (only if enabled) lives outside repo:
+ls -l /workspace/.vault_pass   # chmod 600, owned by root; omit if vault disabled
 cp -a /workspace/backups/ /workspace/backups.prev/
 ```
 
@@ -220,7 +227,9 @@ Supported: any Debian-family or RedHat-family release (see [Supported operating 
 - Preset mirror: `PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/`
 - Revert: delete `/etc/apt/sources.list.d/cnp-internal.list` or `/etc/yum.repos.d/cnp-internal.repo`, restore `.bak.<ts>` copy.
 
-### Vault
+### Vault (only if enabled)
+
+Default flow needs no vault (root/sudoer SSH). If you enabled it:
 
 ```bash
 ls -l /workspace/.vault_pass   # must be 600, owned by root
