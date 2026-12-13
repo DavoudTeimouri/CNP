@@ -15,6 +15,7 @@
   gather_facts: yes
   vars_files:
     - vars/main.yml
+    - sysctl/artifact-repository.yml
     - ../../lib/ansible/logging.yml
   vars:
     role_name: artifact-repository
@@ -70,15 +71,15 @@
         msg: "Artifact-repository role services: {{ (artifact_role_services.results | default([])) | selectattr('changed') | list | length }} changed, {{ (artifact_role_services.results | default([])) | selectattr('failed') | list | length }} failed"
       when: os_prep_log_level in ['info', 'debug']
 
-    - name: Artifact-repository role - apply role sysctl
+    - name: Artifact-repository role - apply role sysctl (sysctl/artifact-repository.yml)
       ansible.posix.sysctl:
         name: "{{ item.key }}"
         value: "{{ item.value }}"
         sysctl_set: yes
         state: present
         reload: yes
-      loop: "{{ os_prep_role_sysctl['artifact-repository'] | default({}) | dict2items }}"
-      when: (os_prep_role_sysctl['artifact-repository'] | default({}) | length) > 0
+      loop: "{{ artifact_sysctl | dict2items }}"
+      when: (artifact_sysctl | default({}) | length) > 0
       register: artifact_role_sysctl
       failed_when: false
       changed_when: (artifact_role_sysctl.changed | default(false))

@@ -33,7 +33,7 @@ Control-node bootstrap, vault, workspace, and OS preparation. Start here — not
 - **Preflight first:** prints effective config and checks OS repo, PyPI, and GitHub (when clone needed) — stops before installing anything if any required repo is unreachable. Internal OS mirror via preset `PKG_SOURCE=internal INTERNAL_MIRROR_URL=...` only.
 - **Creates:** Ansible (pinned via pip, `--break-system-packages`), `/workspace/{ansible,playbooks,inventory,backups,scripts}`, root SSH key, `/workspace/.vault_pass` (600, prompts before overwrite), SSH compatibility check (no edits), repo clone. Chrony keeps distro defaults — only NTP servers change.
 - **Safety:** every config write prompts or backs up first; re-runs skip existing clone/key and never clobber silently. Secure vault entry via hidden `read -rsp` prompt — never plain `echo` passwords.
-- **Then:** create `inventory.yml`, set your vault password, run OS prep. Role customization for later hosts is here too (`os_prep_role=...`, `os_prep_new_host_setup=true`).
+- **Then:** create `inventory.yml`, set your vault password, run OS prep. Role wrappers (`os-prep-<role>.yml` + `sysctl/<role>.yml`) own per-role packages/services/sysctl; common prep applies no sysctl.
 
 → [Step 0 guide](docs/step-0-operation-server.md) — requirements, repositories, safety, workspace, bootstrap steps, configuration, logging, maintenance, troubleshooting.
 

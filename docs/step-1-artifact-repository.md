@@ -27,7 +27,9 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
   --vault-password-file /workspace/.vault_pass
 ```
 
-Role wrapper imports `os-prep-common.yml` first, then applies registry-role extras (packages/services/sysctl from `vars/main.yml`). Each future role gets its own `os-prep-<role>.yml` wrapper; common logic stays shared.
+Role wrapper imports `os-prep-common.yml` first, then applies registry-role extras (packages/services from `vars/main.yml`; sysctl from `ops/ansible/sysctl/artifact-repository.yml` — `artifact_sysctl`). Each future role gets its own `os-prep-<role>.yml` wrapper + `sysctl/<role>.yml`; common logic stays shared and applies **no** sysctl.
+
+Artifact-repository sysctl (researched for Docker-Compose registry/proxy hosts): bridge/ip forwarding (`net.ipv4.ip_forward`, `bridge-nf-call-*`) for container networking; connection queues (`net.core.somaxconn`, `tcp_max_syn_backlog`, port range, `netdev_max_backlog`) for push/pull bursts; `vm.max_map_count=262144`, `fs.file-max`/`fs.nr_open` for Java/Postgres/Redis file+map pressure; `vm.swappiness=10`, `vm.overcommit_memory=1` for cache/DB stability.
 
 Deploy playbook re-checks role requirements before installing: free disk ≥ `artifact_min_free_gb` (default 100 GB), registry ports free, then installs container runtime if needed.
 

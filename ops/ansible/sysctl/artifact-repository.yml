@@ -1,0 +1,22 @@
+# Per-role sysctl — Artifact Repository Manager host (Harbor/Nexus/Squid target)
+# Applied ONLY by os-prep-artifact-repository.yml. Common prep applies NO sysctl.
+# Values grounded in vendor/container requirements (see docs/step-1-artifact-repository.md):
+# - Docker bridge forwarding requires ip_forward + bridge-nf-call-*
+# - Registries/Proxies are connection-heavy: somaxconn, syn_backlog, port range
+# - Java (Nexus) + Postgres/Redis (Harbor): max_map_count, file-max, nr_open
+# - DB/cache: swappiness low; overcommit allowed for fork-heavy daemons
+artifact_sysctl:
+  net.ipv4.ip_forward: 1
+  net.ipv6.conf.all.forwarding: 1
+  net.bridge.bridge-nf-call-iptables: 1
+  net.bridge.bridge-nf-call-ip6tables: 1
+  net.core.somaxconn: 4096
+  net.core.netdev_max_backlog: 250000
+  net.ipv4.tcp_max_syn_backlog: 8192
+  net.ipv4.ip_local_port_range: "10240 65535"
+  net.ipv4.tcp_tw_reuse: 1
+  vm.max_map_count: 262144
+  vm.swappiness: 10
+  vm.overcommit_memory: 1
+  fs.file-max: 2097152
+  fs.nr_open: 1048576

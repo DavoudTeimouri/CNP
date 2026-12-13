@@ -6,10 +6,10 @@
 #   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
 #     -e os_prep_new_host_setup=true -e os_prep_new_host_role=worker
 #
-# Per-role packages/services/sysctl are defined in vars/main.yml:
-#   os_prep_role_packages: { worker: ["python3", "nginx"] }
-#   os_prep_role_services_enable: { worker: ["nginx"] }
-#   os_prep_role_sysctl: { control_plane: { "net.ipv4.ip_forward": 1 } }
+# Per-role packages/services in vars/main.yml; sysctl in sysctl/<role>.yml:
+#   os_prep_role_packages: { artifact-repository: [] }
+#   os_prep_role_services_enable: { artifact-repository: [] }
+#   sysctl/artifact-repository.yml -> artifact_sysctl: { ... } (loaded below)
 
 - name: New host - set role fact
   ansible.builtin.set_fact:
@@ -41,6 +41,12 @@
   failed_when: false
   changed_when: new_host_services_result.changed
 
+- name: New host - load role sysctl file
+  ansible.builtin.include_vars:
+    file: "sysctl/{{ new_host_role }}.yml"
+  when: new_host_role is defined and new_host_role | length > 0
+  failed_when: false
+
 - name: New host - apply role-specific sysctl
   ansible.builtin.sysctl:
     name: "{{ item.key }}"
@@ -48,11 +54,10 @@
     state: present
     sysctl_set: yes
     reload: yes
-  loop: "{{ os_prep_role_sysctl[new_host_role] | default({}) | dict2items }}"
+  loop: "{{ artifact_sysctl | default({}) | dict2items }}"
   when:
-    - os_prep_role_sysctl is defined
-    - os_prep_role_sysctl[new_host_role] is defined
-    - os_prep_role_sysctl[new_host_role] | length > 0
+    - artifact_sysctl is defined
+    - artifact_sysctl | length > 0
   register: new_host_sysctl_result
   failed_when: false
   changed_when: new_host_sysctl_result.changed

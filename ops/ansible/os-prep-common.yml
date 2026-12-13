@@ -168,35 +168,6 @@
         - not (os_prep_new_host_setup | bool)
         - os_prep_log_level in ['info', 'debug']
 
-    - name: Role-based sysctl - apply role-specific kernel parameters
-      ansible.builtin.sysctl:
-        name: "{{ item.key }}"
-        value: "{{ item.value }}"
-        sysctl_set: yes
-        state: present
-        reload: yes
-      loop: "{{ os_prep_role_sysctl[role_name] | default({}) | dict2items }}"
-      when:
-        - os_prep_role_sysctl is defined
-        - role_name is defined
-        - os_prep_role_sysctl[role_name] is defined
-        - os_prep_role_sysctl[role_name] | length > 0
-        - not (os_prep_new_host_setup | bool)
-      register: role_sysctl_result
-      failed_when: false
-      changed_when: role_sysctl_result.changed
-
-    - name: LOG - Role sysctl result
-      ansible.builtin.debug:
-        msg: "Role sysctl ({{ role_name }}): {{ (role_sysctl_result.results | default([])) | selectattr('changed') | list | length }} changed, {{ (role_sysctl_result.results | default([])) | selectattr('failed') | list | length }} failed"
-      when:
-        - os_prep_role_sysctl is defined
-        - role_name is defined
-        - os_prep_role_sysctl[role_name] is defined
-        - os_prep_role_sysctl[role_name] | length > 0
-        - not (os_prep_new_host_setup | bool)
-        - os_prep_log_level in ['info', 'debug']
-
     - name: New host onboarding - run role-specific setup
       ansible.builtin.include_tasks: new-host-setup.yml
       when:
@@ -434,23 +405,6 @@
         - os_prep_swap_off | bool
         - swapoff_result.failed or fstab_result.failed
         - os_prep_log_level in ['warn', 'info', 'debug']
-
-    - name: Set kernel parameters
-      ansible.posix.sysctl:
-        name: "{{ item.key }}"
-        value: "{{ item.value }}"
-        state: present
-        sysctl_set: yes
-        ignoreerrors: yes
-      loop: "{{ os_prep_sysctl | dict2items }}"
-      when: os_prep_sysctl | length > 0
-      register: sysctl_result
-      failed_when: false
-
-    - name: LOG - Sysctl results
-      ansible.builtin.debug:
-        msg: "Sysctl: {{ sysctl_result.results | selectattr('changed') | list | length }} changed, {{ sysctl_result.results | selectattr('failed') | list | length }} failed"
-      when: os_prep_sysctl | length > 0 and os_prep_log_level in ['info', 'debug']
 
     - name: SSH compatibility - read sshd settings (check only, never edits)
       ansible.builtin.shell: |

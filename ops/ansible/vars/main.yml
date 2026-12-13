@@ -38,11 +38,7 @@ os_prep_base_packages:
   - bash-completion
 
 # Kernel parameters
-os_prep_sysctl:
-  net.ipv4.ip_forward: 1
-  net.bridge.bridge-nf-call-iptables: 1
-  net.bridge.bridge-nf-call-ip6tables: 1
-  vm.swappiness: 10
+# No global sysctl: each role owns sysctl/<role>.yml (common prep applies none)
 
 # SSH compatibility check only (no hardening, no edits)
 os_prep_ssh_check_only: true
@@ -63,8 +59,7 @@ os_prep_role_packages:
   # future roles added here as their wrappers land
 os_prep_role_services_enable:
   registry: []
-os_prep_role_sysctl:
-  artifact-repository: {}
+# Role sysctl lives in sysctl/<role>.yml, loaded by os-prep-<role>.yml (not here)
 
 # Mandatory logging / error handling configuration
 os_prep_log_level: "info"          # debug, info, warn, error
