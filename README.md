@@ -9,7 +9,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux. S
 | **Purpose** | Reproducible, offline-capable build-out of a cloud-native stack: control node first, then registry, then infrastructure |
 | **Control node** | Operation Server (Step 0) — runs all playbooks over SSH |
 | **Automation** | Ansible (`ansible-core` + `ansible` collections via pip); bootstrap is a single root shell script |
-| **Targets** | Enterprise distros: Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux (latest supported) |
+| **Targets** | Any Debian-family or RedHat-family distro (see [Supported operating systems](#supported-operating-systems)) |
 | **Safety model** | Preflight checks before installs, prompts before overwrites, timestamped backups, per-task logging |
 | **Data layout** | All project files on the Operation Server under `/workspace/projects/<project-name>/` |
 
@@ -23,7 +23,7 @@ Roadmap — each step is skippable where noted and builds on the previous:
 
 ## Prerequisites
 
-- Operation server: Ubuntu 22.04/24.04 or RHEL 8/9 / Rocky / Alma / Oracle Linux
+- Operation server: any supported Debian-family or RedHat-family release (see [Supported operating systems](#supported-operating-systems))
 - Root access on operation server via `sudo su -` (no extra user created)
 - Reachable repositories on operation server — checked by bootstrap preflight before installing; Internet/default repos unless `PKG_SOURCE=internal` preset (see [Required repositories](#required-repositories-checked-before-anything-installs))
 
@@ -33,7 +33,7 @@ Roadmap — each step is skippable where noted and builds on the previous:
 
 | Item | Value |
 |------|-------|
-| OS | Latest supported Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux |
+| OS | Any supported Debian-family or RedHat-family release (see [Supported operating systems](#supported-operating-systems)) |
 | CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
 | Access | root via `sudo su -` (no extra user created) |
 | Network | Static IP or reserved DHCP, outbound to required repositories (preflight-checked) |
@@ -44,7 +44,7 @@ Bootstrap does **not ask** Internet vs internal. Before installing anything it p
 
 | Required repository | Default (Internet) | Internal preset |
 |---|---|---|
-| OS packages (apt) | `archive.ubuntu.com` / `deb.debian.org` | `INTERNAL_MIRROR_URL` |
+| OS packages (apt) | `archive.ubuntu.com` (Ubuntu family) / `deb.debian.org` (Debian family) | `INTERNAL_MIRROR_URL` |
 | OS packages (dnf) | host from existing `/etc/yum.repos.d/*.repo` | `INTERNAL_MIRROR_URL` |
 | PyPI (Ansible) | `https://pypi.org/simple/` | same (no internal PyPI support yet) |
 | GitHub (repo clone) | `https://github.com/DavoudTeimouri/CNP.git` | skipped if `/workspace/ansible` already cloned |
@@ -59,8 +59,8 @@ PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/
 
 | Distro family | File written | Content |
 |---------------|--------------|---------|
-| Ubuntu/Debian | `/etc/apt/sources.list.d/cnp-internal.list` | `deb [trusted=yes] <INTERNAL_MIRROR_URL> <codename> main restricted universe multiverse` |
-| RHEL/Rocky/Alma/CentOS/Fedora/Oracle | `/etc/yum.repos.d/cnp-internal.repo` | `[cnp-internal]` `baseurl=<INTERNAL_MIRROR_URL>` `enabled=1` `gpgcheck=0` |
+| Ubuntu/Debian family | `/etc/apt/sources.list.d/cnp-internal.list` | `deb [trusted=yes] <INTERNAL_MIRROR_URL> <codename> main restricted universe multiverse` |
+| RHEL-family | `/etc/yum.repos.d/cnp-internal.repo` | `[cnp-internal]` `baseurl=<INTERNAL_MIRROR_URL>` `enabled=1` `gpgcheck=0` |
 
 Mirror requirements:
 
@@ -162,7 +162,7 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file 
 
 ### What bootstrap does (10 steps)
 
-1. Detect OS (Ubuntu/Debian or RHEL/Rocky/Alma/CentOS/Fedora/Oracle `ol`)
+1. Detect OS (any Debian-family or RedHat-family `ID` in `/etc/os-release`)
 2. Show + check required repositories and configuration; stop if any unavailable (nothing installed)
 3. Install base packages from checked source
 4. Install Ansible via pip (`--break-system-packages`, PEP 668)
@@ -232,6 +232,22 @@ If neither path works (no Internet, no tarball), the playbook logs exactly that 
 
 Skip mode prints the `registry_url` / insecure / credential-vault conventions later steps will consume.
 
+## Supported operating systems
+
+Rule: **Debian family (`apt`) or RedHat family (`dnf`)** — bootstrap accepts any matching `ID` in `/etc/os-release`; playbooks branch only on `ansible_os_family` (`Debian`/`RedHat`) + `ansible_pkg_mgr`. No per-release code paths.
+
+| Family | Accepted `ID`s | Current majors (Dec 2026) | Verified |
+|--------|----------------|---------------------------|----------|
+| Debian | `debian`, `ubuntu`, `linuxmint`, `pop`, `kali`, `raspbian`, `neon`, `elementary`, `mx`, `lmde`, `pardus`, `deepin`, `uos`, `devuan` | Debian 13 · Ubuntu 26.04 LTS / 24.04 LTS | Code path (apt) + repo-check |
+| RedHat | `rhel`, `rocky`, `almalinux`, `centos`, `fedora`, `ol`/`oraclelinux`, Amazon Linux, CloudLinux, openEuler, Alibaba, TencentOS, EuroLinux, Kylin, MiracleLinux, Virtuozzo, XenServer + others in bootstrap case | RHEL/Rocky/Alma 10 · Oracle 10 · Fedora 45 | Code path (dnf) + repo-check |
+
+Not covered (different family/package manager — bootstrap stops with Unsupported OS): SUSE/openSUSE (`zypper`), Arch/Manjaro (`pacman`), Alpine (`apk`/OpenRC), Gentoo, NixOS. Add families deliberately, not by widening claims.
+
+Notes:
+
+- Ubuntu derivatives (Mint, Pop!_OS, Kali…) use the Ubuntu-family repo-check URL; Debian derivatives use Debian's.
+- Internal apt mirror codename comes from `VERSION_CODENAME`; Debian fallback is its pretty codename, others fallback `noble` — point `INTERNAL_MIRROR_URL` at a mirror serving your codename.
+
 ## Configuration
 
 All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
@@ -300,7 +316,7 @@ If you see this on a manual run, use a venv instead: `python3 -m venv /workspace
 
 ### Bootstrap fails: unsupported OS
 
-Supported: Ubuntu/Debian (`apt`), RHEL/Rocky/AlmaLinux/CentOS/Fedora/Oracle Linux (`dnf`, ID `ol`). Check `/etc/os-release` — `ID` must match one of those.
+Supported: any Debian-family or RedHat-family release (see [Supported operating systems](#supported-operating-systems)). Check `/etc/os-release` — `ID` must match one family.
 
 ### Package source problems
 

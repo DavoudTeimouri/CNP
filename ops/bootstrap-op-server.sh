@@ -168,9 +168,16 @@ PKG_SOURCE="${PKG_SOURCE:-internet}"
 INTERNAL_MIRROR_URL="${INTERNAL_MIRROR_URL:-}"
 
 case "$OS_ID" in
-  ubuntu*) OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-https://archive.ubuntu.com/ubuntu/}" ;;
-  debian) OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-https://deb.debian.org/debian/}" ;;
-  rhel|rocky|almalinux|centos|fedora|ol)
+  ubuntu*|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
+    if [[ -n "${INTERNAL_MIRROR_URL:-}" ]]; then
+      OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL}"
+    elif [[ "$OS_ID" == ubuntu* ]]; then
+      OS_REPO_CHECK_URL="https://archive.ubuntu.com/ubuntu/"
+    else
+      OS_REPO_CHECK_URL="https://deb.debian.org/debian/"
+    fi
+    ;;
+  rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
     if [[ "$PKG_SOURCE" == "internal" ]]; then
       OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-}"
     else
@@ -229,11 +236,18 @@ if [[ "$PKG_SOURCE" == "internal" ]]; then
     exit 1
   fi
   case "$OS_ID" in
-    ubuntu|debian)
+    ubuntu|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
       cp -a /etc/apt/sources.list "/etc/apt/sources.list.bak.$(date +%s)" 2>/dev/null || true
-      echo "deb [trusted=yes] ${INTERNAL_MIRROR_URL%/} ${VERSION_CODENAME:-noble} main restricted universe multiverse" > /etc/apt/sources.list.d/cnp-internal.list
+      CODENAME="${VERSION_CODENAME:-}"
+      if [[ -z "$CODENAME" ]]; then
+        case "$OS_ID" in
+          debian|devuan) CODENAME="$(echo "${VERSION_CODENAME:-trixie}" | tr -d ' ')" ;;
+          *) CODENAME="${VERSION_CODENAME:-noble}" ;;
+        esac
+      fi
+      echo "deb [trusted=yes] ${INTERNAL_MIRROR_URL%/} ${CODENAME} main restricted universe multiverse" > /etc/apt/sources.list.d/cnp-internal.list
       ;;
-    rhel|rocky|almalinux|centos|fedora|ol)
+    rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
       cp -a /etc/yum.repos.d "/etc/yum.repos.d.bak.$(date +%s)" 2>/dev/null || true
       printf '[cnp-internal]\nname=CNP Internal Repository\nbaseurl=%s\nenabled=1\ngpgcheck=0\n' "${INTERNAL_MIRROR_URL%/}" > /etc/yum.repos.d/cnp-internal.repo
       ;;
@@ -246,13 +260,13 @@ fi
 # 3. Install base packages (from checked source)
 log_step "Installing base packages"
 case "$OS_ID" in
-  ubuntu|debian)
+  ubuntu|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
     run_cmd "apt-get update" apt-get update -y
     run_cmd "Install base packages" apt-get install -y \
       python3 python3-pip python3-venv git vim tmux htop curl wget jq \
       bash-completion sudo yq
     ;;
-  rhel|rocky|almalinux|centos|fedora|ol)
+  rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
     run_cmd "Install base packages" dnf install -y \
       python3 python3-pip git vim tmux htop curl wget jq bash-completion \
       sudo yq
