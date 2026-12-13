@@ -3,11 +3,17 @@
 # Usage (from Operation Server):
 #   ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
 #     --vault-password-file /workspace/.vault_pass
-# Common prep runs first (import_play), then artifact-repository-role extras.
+# Order: common prep -> container runtime (INFRASTRUCTURE, not a role:
+#   os-prep-container-runtime.yml docker|podman + sysctl/container-runtime.yml)
+#   -> artifact-repository role extras (sysctl/artifact-repository.yml).
+# The artifact HOST's role is artifact-repository; it merely NEEDS a runtime.
 # Add future roles as os-prep-<role>.yml wrappers; never put role logic in common.
 
 - name: Common OS preparation (all roles)
   ansible.builtin.import_playbook: os-prep-common.yml
+
+- name: Container runtime infrastructure (not a role — required by this host's role)
+  ansible.builtin.import_playbook: os-prep-container-runtime.yml
 
 - name: Artifact-repository role OS preparation
   hosts: all

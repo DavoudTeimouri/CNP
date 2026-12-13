@@ -1,5 +1,6 @@
 ---
-# Container Runtime Preparation — any host that runs containers (Docker or Podman)
+# Container Runtime Preparation — INFRASTRUCTURE (not a role): any host that
+# runs containers (Docker or Podman) needs this, whatever its role is.
 # Usage (from Operation Server):
 #   ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
 #     --vault-password-file /workspace/.vault_pass
@@ -8,13 +9,11 @@
 #     -e container_bridge_network=172.31.0.1/24 -e container_default_pool=172.30.0.0/16 \
 #     -e container_registry_mirrors='["https://mirror.example.com"]' \
 #     -e container_insecure_registries='["artifacts.example.com:5000"]'
-# Common prep runs first (import_play), then runtime choice + config. Run BEFORE
-# deploy-artifact-repository.yml (or any Compose deploy) on that host.
+# Caller owns ordering: role wrappers import common first, then this file.
+# Standalone runs: import common yourself first (see docs/container-runtime.md).
+# Run BEFORE deploy-artifact-repository.yml (or any Compose deploy) on that host.
 
-- name: Common OS preparation (all roles)
-  ansible.builtin.import_playbook: os-prep-common.yml
-
-- name: Container runtime preparation
+- name: Container runtime preparation (infrastructure, not a role)
   hosts: all
   become: yes
   gather_facts: yes
