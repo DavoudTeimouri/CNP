@@ -20,7 +20,6 @@
   vars_files:
     - vars/main.yml
     - sysctl/container-runtime.yml
-    - ../../lib/ansible/logging.yml
   vars:
     role_name: container-runtime
     container_runtime_choice: "{{ container_runtime | default('prompt') }}"
