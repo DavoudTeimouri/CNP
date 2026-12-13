@@ -14,7 +14,7 @@ Playbook asks (preset to skip asking with `-e container_runtime=...`):
 | 1 (default) | **Docker** | `/etc/docker/daemon.json` (+ optional systemd proxy drop-in) |
 | 2 | **Podman** | `/etc/containers/registries.conf` + `containers.conf` |
 
-All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml`:
+All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/common.yml` + `ops/ansible/vars/runtime.yml`:
 
 - **Network:** `container_bridge_network` (Docker `bip`, default `172.31.0.1/24`), `container_bridge_subnet` (`fixed-cidr`, empty = derive), `container_default_pool`/`container_default_pool_size` (`172.30.0.0/16`/24), `container_mtu`, Podman `container_network_backend` (`netavark`|`cni`), `container_dns_bind_port`
 - **Registries:** `container_registry_mirrors` (pull-through mirrors, first wins), `container_insecure_registries` (HTTP/self-signed hosts, e.g. your artifact repository)

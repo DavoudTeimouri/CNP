@@ -1,0 +1,22 @@
+---
+# Nexus Repository variables (Step 1; loaded only for Nexus deploys).
+# Description: user-chosen version, Docker hosted/proxy ports, JVM heap/direct-memory sizing
+#   (Sonatype: -Xms must equal -Xmx; heap+direct <= 2/3 host RAM), and opt-in resource caps.
+# Usage: loaded by deploy-artifact-repository.yml when Nexus is selected.
+# Notes: anonymous pull, blobstore, and HTTP allowance are Nexus UI/API settings, not vars here.
+# -- Block: Nexus --
+# Description: user-chosen version; heap/direct per Sonatype (Xms=Xmx, heap+direct <= 2/3 RAM).
+# Nexus — version is USER-chosen (prompt default: latest). See supported versions in docs; override with -e nexus_version=<x.y.z|latest>
+nexus_version: "latest"
+nexus_docker_hosted_port: 5000
+nexus_docker_proxy_port: 5001
+# Advanced Nexus
+nexus_heap_min: "4g"           # Sonatype: -Xms must equal -Xmx; 4g = 50% of 8GB RAM profile
+nexus_heap_max: "4g"
+nexus_direct_memory: "2g"        # Sonatype PostgreSQL profile: direct = 25% of host RAM
+nexus_extra_opts: ""
+nexus_extra_ports: []        # additional host ports to publish 1:1
+# nexus_anonymous_pull / blobstore / allow_http: set in Nexus UI/API (not compose env)
+nexus_cpu_limit: ""              # e.g. "4.0" (empty = unlimited)
+nexus_mem_limit: ""              # e.g. "12G" (empty = unlimited; heap vars below are the real budget)
+nexus_nofile_limit: 65536        # container ulimit nofile (soft=hard)

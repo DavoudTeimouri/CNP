@@ -1,0 +1,37 @@
+---
+# Container-runtime infrastructure variables (not a role).
+# Description: Docker/Podman choice, bridge/pool/MTU, drivers, mirrors, insecure registries,
+#   proxy env, and OS-family package names for any container host.
+# Usage: loaded only by os-prep-container-runtime.yml (and role wrappers through it).
+# Notes: runtime is infrastructure every container host needs; role identity stays separate.
+# -- Block: Container runtime (infrastructure, not a role) --
+# Description: bridge/pool/MTU, drivers, mirrors/insecure registries, proxy env, package map.
+# Container Runtime Prep (any container host) — os-prep-container-runtime.yml
+container_runtime: "prompt"          # prompt|docker|podman (default prompt; preset to skip asking)
+container_data_root: ""              # empty = distro default (/var/lib/docker|podman under /workspace/projects override when set)
+container_bridge_network: "172.31.0.1/24"  # Docker bip gateway (empty = Docker default)
+container_bridge_subnet: ""          # fixed-cidr (empty = derive from pool)
+container_default_pool: "172.30.0.0/16"
+container_default_pool_size: 24
+container_mtu: 1500
+container_dns_bind_port: 53
+container_network_backend: "netavark"  # podman only: netavark|cni
+container_storage_driver: "overlay"    # docker: overlay2|vfs; podman: overlay|vfs
+container_log_driver: "json-file"      # docker: json-file|journald|local; podman: k8s-file|journald
+container_log_max_size: "10m"
+container_log_max_file: "3"
+container_live_restore: true           # docker only
+container_max_concurrent_downloads: 10
+container_max_concurrent_uploads: 5
+container_registry_mirrors: []         # e.g. ["https://mirror.example.com"] — pull-through mirrors first
+container_insecure_registries: []      # e.g. ["artifacts.example.com:5000", "10.0.0.30:5000"]
+container_http_proxy: ""               # optional egress proxy for pulls: http://proxy:3128
+container_https_proxy: ""
+container_no_proxy: "localhost,127.0.0.1"
+container_runtime_packages:
+  docker:
+    Debian: [docker.io, docker-compose-v2]
+    RedHat: [docker, docker-compose-plugin]
+  podman:
+    Debian: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
+    RedHat: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]

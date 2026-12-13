@@ -3,7 +3,7 @@
 #   data under /workspace/projects/harbor/data, static config under config/ (ro mount).
 # Usage: template only — edit harbor_*/artifact_* vars, deploy via deploy playbook.
 #   Versions are user-chosen (latest or vX.Y.Z); offline deploys use pull_policy: never.
-# Advanced knobs: vars/main.yml harbor_* (versions, passwords-vault-only, TLS, quotas, log rotation, proxy-cache upstreams).
+# Advanced knobs: vars/*.yml harbor_* (versions, passwords-vault-only, TLS, quotas, log rotation, proxy-cache upstreams).
 services:
 # Service: log — Harbor log shipper (rsyslog). Host logs/ bind-mounted to /var/log + /var/log/docker.
   log:

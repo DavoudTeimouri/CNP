@@ -1,0 +1,38 @@
+---
+# Harbor variables (Step 1; loaded only for Harbor deploys).
+# Description: user-chosen version, data volume, admin/DB/Redis secrets placeholders, auth,
+#   LDAP/SMTP, token/log settings, Redis memory, and opt-in core resource caps/workers.
+# Usage: loaded by deploy-artifact-repository.yml if harbor is selected.
+# Notes: secrets stay empty here — pass via -e (or vault if enabled). Unsupported/ UI-only
+#   settings (project creation restriction, quotas, scan policy) are not Compose env vars.
+# -- Block: Harbor --
+# Description: user-chosen version (latest default), data volume, secrets (empty = refuse), auth/LDAP/SMTP.
+# Harbor — version is USER-chosen (prompt default: latest). Supported versions documented in docs/step-1-artifact-repository.md; override with -e harbor_version=<x.y.z|latest>
+harbor_version: "latest"
+harbor_data_volume: "/workspace/projects/harbor/data"
+harbor_admin_password: "{{ artifact_admin_password }}"
+harbor_db_password: ""       # via -e/vault-if-enabled
+harbor_redis_password: "" # via -e/vault-if-enabled
+# Advanced Harbor
+harbor_auth_mode: "database_auth"        # database_auth|ldap_auth|oidc_auth
+harbor_ldap_url: ""
+harbor_ldap_search_base: ""
+harbor_ldap_search_user: ""
+harbor_ldap_filter: "(objectClass=person)"
+harbor_ldap_timeout: 5             # seconds; LDAP bind/search timeout (env LDAP_TIMEOUT)
+harbor_csrf_key: ""          # empty = fall back to db password secret
+harbor_smtp_host: ""
+harbor_smtp_port: 25
+harbor_smtp_from: ""
+harbor_smtp_username: ""
+harbor_smtp_password: ""     # via -e/vault-if-enabled
+harbor_smtp_ssl: false
+harbor_smtp_identity: ""
+harbor_token_expiration: 30  # minutes
+harbor_log_max_size: "10m"
+harbor_log_max_file: "3"
+harbor_redis_maxmemory: "0"  # 0 = no limit; e.g. "512mb"
+# harbor_project_creation_restriction / quotas / scan policy: set in Harbor UI/API (not compose env)
+harbor_core_cpu_limit: ""        # e.g. "2.0"
+harbor_core_mem_limit: ""        # e.g. "2G" (empty = unlimited; reservation below still applies)
+harbor_jobservice_workers: 10    # Harbor jobservice worker pool (validated 1..100 by playbook assert)

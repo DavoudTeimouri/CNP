@@ -24,7 +24,6 @@
     - os_prep_role_packages[new_host_role] is defined
     - os_prep_role_packages[new_host_role] | length > 0
   register: new_host_packages_result
-  failed_when: false
   changed_when: new_host_packages_result.changed | default(false)
 
 - name: New host - enable role-specific services
@@ -38,7 +37,6 @@
     - os_prep_role_services_enable[new_host_role] is defined
     - os_prep_role_services_enable[new_host_role] | length > 0
   register: new_host_services_result
-  failed_when: false
   changed_when: new_host_services_result.changed | default(false)
 
 # -- Block: sysctl (load + apply) --
@@ -48,7 +46,7 @@
   ansible.builtin.include_vars:
     file: "sysctl/{{ new_host_role }}.yml"
   when: new_host_role is defined and new_host_role | length > 0
-  failed_when: false
+  failed_when: false  # optional: role may have no sysctl file; apply task below no-ops when absent
 
 - name: New host - apply role-specific sysctl
   ansible.builtin.sysctl:
@@ -62,7 +60,6 @@
     - lookup('vars', new_host_role.replace('-', '_') + '_sysctl') is defined
     - (lookup('vars', new_host_role.replace('-', '_') + '_sysctl') | default({}) | length) > 0
   register: new_host_sysctl_result
-  failed_when: false
   changed_when: new_host_sysctl_result.changed | default(false)
 
 - name: New host - log role setup summary

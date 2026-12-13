@@ -1,0 +1,94 @@
+---
+# Common baseline variables (all roles/hosts).
+# Description: OS-prep baseline shared by every play: logging/fail-fast defaults, chrony,
+#   service disables, SELinux/swap, base packages, OS updates, and role maps.
+# Usage: loaded via vars_files by common, runtime, and role-wrapper playbooks.
+#   Do not load directly. Override per-run with -e or per-host in inventory.yml.
+# Notes: role keys must match role_name exactly (os_prep_role_packages[<role>],
+#   os_prep_role_services_enable[<role>], sysctl/<role>.yml). See README 'Inventory and host roles'.
+
+# Time reference
+os_prep_time_manage: true
+# -- Block: Time (chrony) --
+# Description: family-derived package/service/config (Debian vs RedHat differ!) + NTP server list.
+# Chrony names differ by family — Debian: pkg+svc `chrony`, config /etc/chrony/chrony.conf
+# (+ /etc/chrony/sources.d/*.sources pools override main file); RedHat: pkg `chrony`,
+# svc `chronyd`, config /etc/chrony.conf. Override via -e if your distro differs.
+os_prep_time_pkg: "{{ 'chrony' }}"
+os_prep_time_svc: "{{ 'chronyd' if ansible_os_family == 'RedHat' else 'chrony' }}"
+os_prep_chrony_conf: "{{ '/etc/chrony.conf' if ansible_os_family == 'RedHat' else '/etc/chrony/chrony.conf' }}"
+os_prep_chrony_sources_dir: "{{ '' if ansible_os_family == 'RedHat' else '/etc/chrony/sources.d' }}"
+os_prep_time_servers:
+  - 0.pool.ntp.org
+  - 1.pool.ntp.org
+  - 2.pool.ntp.org
+  - 3.pool.ntp.org
+
+# -- Block: Services to disable + SELinux + swap --
+# Description: baseline host hygiene applied by common prep (see os-prep-common.yml blocks).
+# Unnecessary services to disable
+os_prep_services_disable:
+  - avahi-daemon
+  - cups
+  - bluetooth
+
+# SELinux (RHEL-based only)
+os_prep_selinux_disable: true
+
+# Swap
+os_prep_swap_off: true
+os_prep_swap_mounts:
+  - /swap
+  - /swapfile
+
+# -- Block: Base packages --
+# Description: role-agnostic packages every host gets (targets reuse this list).
+# Base packages
+os_prep_base_packages:
+  - vim
+  - curl
+  - wget
+  - git
+  - tmux
+  - htop
+  - net-tools
+  - iproute2
+  - bash-completion
+
+# Kernel parameters
+# No global sysctl: each role owns sysctl/<role>.yml (common prep applies none)
+
+# SSH compatibility check only (no hardening, no edits)
+
+# -- Block: OS updates (opt-in) --
+# Description: all false by default; exclusions by family-native mechanism in common prep.
+# OS Update configuration
+os_prep_update_os: false          # if true, run package updates
+os_prep_update_kernel: false      # if true, update kernel (requires reboot)
+os_prep_update_reboot: false      # if true, reboot after kernel updates
+os_prep_update_exclude: []        # packages to exclude from update
+
+# -- Block: Role maps --
+# Description: NEW ROLE CHECKLIST: wrapper playbook + entries here + sysctl/<role>.yml.
+#   Keys MUST match role_name exactly or the role silently no-ops (empty list = success).
+# Role-based customization (new host / new role onboarding)
+os_prep_role: ""                  # any role name defined in os_prep_role_* maps below
+os_prep_new_host_setup: false     # if true, run role-specific setup
+os_prep_new_host_role: "{{ os_prep_role }}"
+role_name: "{{ os_prep_role }}"     # canonical name used by os-prep-common.yml role tasks
+os_prep_role_packages:
+  artifact-repository: []  # container runtime comes from deploy playbook, not OS prep
+  # future roles added here as their wrappers land
+os_prep_role_services_enable:
+  artifact-repository: []
+# Role sysctl lives in sysctl/<role>.yml, loaded by os-prep-<role>.yml (not here)
+
+# Mandatory logging / error handling configuration
+os_prep_log_level: "info"          # debug, info, warn, error
+os_prep_fail_fast: false           # if true, stop on first task failure
+os_prep_config_overwrite: "prompt"
+
+# Credentials: OPTIONAL vault (group_vars/all/vault.yml) or plain -e vars. Default flow uses NO vault: Ansible connects as root/sudoer user (inventory ansible_user + become). Enable vault only if you want encrypted secrets in repo.
+# os_prep_ssh_user:
+# os_prep_ssh_key_path:
+# os_prep_vault_password:   # optional, only when vault enabled

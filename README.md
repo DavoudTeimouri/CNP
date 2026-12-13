@@ -115,7 +115,7 @@ ansible -i inventory.yml '<host>' -m setup -a 'filter=ansible_os_family'
 Roles are not arbitrary labels. A role is defined by three aligned artifacts — all must agree:
 
 1. **Wrapper** `ops/ansible/os-prep-<role>.yml` — imports `os-prep-common.yml` first, then adds role extras; sets `role_name: <role>`.
-2. **Vars** in `ops/ansible/vars/main.yml` — `os_prep_role_packages[<role>]` and `os_prep_role_services_enable[<role>]` (both keyed by the exact `role_name`).
+2. **Vars** split by scope in `ops/ansible/vars/` (`common.yml` baseline + role maps, `runtime.yml`, `artifact.yml`, `harbor.yml`, `nexus.yml`, `squid.yml`) — `os_prep_role_packages[<role>]` and `os_prep_role_services_enable[<role>]` live in `common.yml` (both keyed by the exact `role_name`). Each playbook loads only the files it needs.
 3. **Sysctl** `ops/ansible/sysctl/<role>.yml` — loaded only by that role's wrapper; common prep applies no sysctl.
 
 Container runtime is **not** a role: `os-prep-container-runtime.yml` is infrastructure imported by role wrappers (common → runtime → role), so an artifact-repository host is still role `artifact-repository` even though it runs Docker/Podman.

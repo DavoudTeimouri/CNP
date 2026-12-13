@@ -21,7 +21,7 @@
   become: yes
   gather_facts: yes
   vars_files:
-    - vars/main.yml
+    - vars/common.yml
     - sysctl/artifact-repository.yml
   vars:
     role_name: artifact-repository
@@ -42,13 +42,12 @@
       ansible.builtin.assert:
         that:
           - os_prep_role_packages['artifact-repository'] is defined
-        fail_msg: "os_prep_role_packages['artifact-repository'] missing in vars/main.yml"
+        fail_msg: "os_prep_role_packages['artifact-repository'] missing in vars/common.yml"
       register: artifact_role_assert
-      failed_when: false  # log-only assert (next LOG task surfaces FAILED); role tasks below no-op safely
 
     - name: LOG - Artifact-repository role vars result
       ansible.builtin.debug:
-        msg: "Artifact-repository role vars: {{ 'ok' if artifact_role_assert is succeeded else 'FAILED - check vars/main.yml' }}"
+        msg: "Artifact-repository role vars: {{ 'ok' if artifact_role_assert is succeeded else 'FAILED - check vars/common.yml' }}"
       when: os_prep_log_level in ['info', 'debug']
 
     - name: Artifact-repository role - install role packages
@@ -57,7 +56,6 @@
         state: present
       when: (os_prep_role_packages.get('artifact-repository', []) | length) > 0
       register: artifact_role_packages
-      failed_when: false
       changed_when: artifact_role_packages.changed | default(false)
 
     - name: LOG - Artifact-repository role packages result
@@ -73,7 +71,6 @@
       loop: "{{ os_prep_role_services_enable.get('artifact-repository', []) }}"
       when: (os_prep_role_services_enable.get('artifact-repository', []) | length) > 0
       register: artifact_role_services
-      failed_when: false
       changed_when: (artifact_role_services.changed | default(false))
 
     - name: LOG - Artifact-repository role services result
@@ -91,7 +88,6 @@
       loop: "{{ artifact_sysctl | dict2items }}"
       when: (artifact_sysctl | default({}) | length) > 0
       register: artifact_role_sysctl
-      failed_when: false
       changed_when: (artifact_role_sysctl.changed | default(false))
 
     - name: LOG - Artifact-repository role sysctl result
@@ -107,7 +103,6 @@
         state: present
         reload: yes
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
-      failed_when: false
 
     - name: LOG - Artifact-repository role prep end
       ansible.builtin.debug:

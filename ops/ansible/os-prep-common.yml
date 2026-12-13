@@ -7,21 +7,14 @@
 # Usage: Operation Server itself (Step 0): run this file directly. Target hosts: role wrappers
 #   import it (common first), then add role extras — do not run common alone for role prep.
 # Notes: hosts: all by design — scope every run with -l <host>|<group>. Every task registers
-#   its result and logs it; os_prep_fail_fast stops on first failure when true.
+#   its result and logs it. Failures stop the play by default; failed_when:false is kept only
+#   for labeled probes/optional best-effort checks (see each task).
 - name: Common Operating System Preparation (all roles)
   hosts: all
   become: yes
   gather_facts: yes
   vars_files:
-    - vars/main.yml
-
-  vars:
-    os_prep_log_level: "info"
-    os_prep_fail_fast: false
-    os_prep_update_os: false          # if true, run package updates
-    os_prep_update_kernel: false      # if true, update kernel (requires reboot)
-    os_prep_update_reboot: false      # if true, reboot after kernel updates
-    os_prep_update_exclude: []        # packages to exclude from update
+    - vars/common.yml
 
   pre_tasks:
     - name: LOG - Playbook start
@@ -79,7 +72,6 @@
         - ansible_os_family == 'Debian'
         - (os_prep_update_exclude | default([]) | length) > 0
       register: os_update_result_debian
-      failed_when: false
 
     - name: OS Update - upgrade with exclusions (RedHat-family)
       ansible.builtin.dnf:
@@ -92,7 +84,6 @@
         - ansible_os_family == 'RedHat'
         - (os_prep_update_exclude | default([]) | length) > 0
       register: os_update_result_rhel
-      failed_when: false
       changed_when: (os_update_result_rhel.changed | default(false))
 
     - name: LOG - OS package update result
@@ -113,7 +104,6 @@
         - os_prep_update_kernel | bool
         - ansible_os_family == 'RedHat'
       register: kernel_update_rhel
-      failed_when: false
       changed_when: (kernel_update_rhel.changed | default(false))
 
     - name: OS Update - kernel update (Debian-family)
@@ -124,7 +114,6 @@
         - os_prep_update_kernel | bool
         - ansible_os_family == 'Debian'
       register: kernel_update_debian
-      failed_when: false
       changed_when: (kernel_update_debian.changed | default(false))
 
     - name: LOG - Kernel update result
@@ -146,7 +135,6 @@
         - os_prep_update_reboot | bool
         - (kernel_update_rhel.changed | default(false)) or (kernel_update_debian.changed | default(false))
       register: reboot_result
-      failed_when: false
 
     - name: LOG - Reboot result
       ansible.builtin.debug:
@@ -156,15 +144,14 @@
         - os_prep_log_level in ['info', 'debug']
 
     # ----- Block: Base packages -----
-    # Description: role-agnostic baseline from os_prep_base_packages (vars/main.yml).
-    #   Fail-fast here stops the play when os_prep_fail_fast=true.
+    # Description: role-agnostic baseline from os_prep_base_packages (vars/common.yml).
+    #   Failure stops the play (no blanket suppression).
     - name: Install base packages
       ansible.builtin.package:
         name: "{{ os_prep_base_packages }}"
         state: present
       when: os_prep_base_packages | length > 0
       register: base_packages_result
-      failed_when: false
       changed_when: (base_packages_result.changed | default(false))
 
     - name: LOG - Base packages result
@@ -172,17 +159,6 @@
         msg: "Base packages: {{ 'changed' if (base_packages_result.changed | default(false)) else 'ok' }}{{ ' - failed' if (base_packages_result.failed | default(false)) else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
-    - name: Fail fast if base packages failed
-      ansible.builtin.fail:
-        msg: "Base package installation failed on {{ inventory_hostname }}"
-      when:
-        - base_packages_result.failed | default(false)
-        - os_prep_fail_fast | bool
-
-    # ----- Block: Role packages + services (from role_name) -----
-    # Description: per-role extras keyed by role_name (set by wrappers). Skipped entirely
-    #   when os_prep_new_host_setup=true (new-host-setup.yml owns that path instead) so
-    #   nothing runs twice. Empty role lists = no-op success.
     - name: Role-based packages - install role-specific packages
       ansible.builtin.package:
         name: "{{ os_prep_role_packages[role_name] | default([]) }}"
@@ -194,7 +170,6 @@
         - os_prep_role_packages[role_name] | length > 0
         - not (os_prep_new_host_setup | bool)
       register: role_packages_result
-      failed_when: false
       changed_when: (role_packages_result.changed | default(false))
 
     - name: LOG - Role packages result
@@ -221,7 +196,6 @@
         - os_prep_role_services_enable[role_name] | length > 0
         - not (os_prep_new_host_setup | bool)
       register: role_services_result
-      failed_when: false
       changed_when: (role_services_result.changed | default(false))
 
     - name: LOG - Role services result
@@ -252,7 +226,6 @@
         state: present
       when: os_prep_time_manage | bool
       register: chrony_install
-      failed_when: false
 
     - name: Time reference - read distro chrony defaults
       ansible.builtin.stat:
@@ -264,7 +237,7 @@
       ansible.builtin.shell: "grep -q 'CNP NTP SERVERS' {{ os_prep_chrony_conf_effective }}"
       register: chrony_block_present
       changed_when: false
-      failed_when: false
+      failed_when: false  # probe: grep rc=1 (no block) is expected, not a failure
       when:
         - os_prep_time_manage | bool
         - chrony_conf_exists.stat.exists | default(false)
@@ -279,7 +252,6 @@
         - os_prep_time_manage | bool
         - chrony_conf_exists.stat.exists | default(false)
         - chrony_block_present.rc | default(1) != 0
-      failed_when: false
 
     # -- Chrony sub-block: rebuild order (backup first-run only -> remove block -> strip distro
     #    lines -> handle .sources -> write block). Handles os_prep_time_servers changes every run.
@@ -293,7 +265,6 @@
         - chrony_conf_exists.stat.exists | default(false)
         - (chrony_block_present.rc | default(1)) == 0
       register: chrony_block_remove
-      failed_when: false
       changed_when: (chrony_block_remove.changed | default(false))
 
     - name: Time reference - remove distro server/pool lines outside managed block
@@ -306,7 +277,6 @@
         - chrony_conf_exists.stat.exists | default(false)
         - os_prep_time_servers | length > 0
       register: chrony_cleanup
-      failed_when: false
       changed_when: (chrony_cleanup.changed | default(false)) or (chrony_block_remove.changed | default(false))
 
     - name: Time reference - list distro .sources pool files (Debian-family override main config)
@@ -317,7 +287,7 @@
         - os_prep_time_manage | bool
         - (os_prep_chrony_sources_dir_effective | length) > 0
       register: chrony_sources_files
-      failed_when: false
+      failed_when: false  # probe: sources dir/file may be absent; empty list is valid
 
     - name: Time reference - backup distro .sources files (first run only)
       ansible.builtin.copy:
@@ -330,7 +300,6 @@
         - os_prep_time_manage | bool
         - (chrony_sources_files.files | default([]) | length) > 0
         - (chrony_block_present.rc | default(1)) != 0
-      failed_when: false
 
     - name: Time reference - disable distro .sources pools so managed block wins (Debian-family)
       ansible.builtin.lineinfile:
@@ -342,7 +311,6 @@
         - os_prep_time_manage | bool
         - (chrony_sources_files.files | default([]) | length) > 0
       register: chrony_sources_cleanup
-      failed_when: false
       changed_when: (chrony_sources_cleanup.changed | default(false))
 
     - name: Time reference - write managed NTP servers block (distro defaults kept otherwise)
@@ -359,7 +327,6 @@
         - chrony_conf_exists.stat.exists | default(false)
         - os_prep_time_servers | length > 0
       register: chrony_config
-      failed_when: false
       changed_when: (chrony_config.changed | default(false)) or (chrony_cleanup.changed | default(false))
       notify: Restart time service
 
@@ -370,7 +337,6 @@
         state: started
       when: os_prep_time_manage | bool
       register: chrony_service
-      failed_when: false
 
     # -- Chrony sub-block: post-checks (validate syntax; advisory sync state via chronyc tracking).
     #    Config-check failure participates in fail-fast below; tracking never fails the play.
@@ -378,14 +344,13 @@
       ansible.builtin.command: "chronyd -p -f {{ os_prep_chrony_conf_effective }}"
       register: chrony_config_check
       changed_when: false
-      failed_when: false
       when: os_prep_time_manage | bool
 
     - name: Time reference - check sync state (advisory only)
       ansible.builtin.command: chronyc tracking
       register: chrony_tracking
       changed_when: false
-      failed_when: false
+      failed_when: false  # advisory only: sync state never blocks prep
       when: os_prep_time_manage | bool
 
     - name: LOG - Chrony validation result
@@ -400,16 +365,6 @@
         msg: "Chrony: install={{ 'ok' if not (chrony_install.failed | default(false)) else 'failed' }}, config={{ 'changed' if (chrony_config.changed | default(false)) else 'ok' }}, service={{ 'ok' if not (chrony_service.failed | default(false)) else 'failed' }}"
       when: os_prep_time_manage | bool and os_prep_log_level in ['info', 'debug']
 
-    - name: Fail fast if chrony failed
-      ansible.builtin.fail:
-        msg: "Chrony setup failed on {{ inventory_hostname }}"
-      when:
-        - (chrony_install.failed | default(false)) or (chrony_config.failed | default(false)) or (chrony_service.failed | default(false)) or ((chrony_config_check.rc | default(0)) != 0)
-        - os_prep_fail_fast | bool
-
-    # ----- Block: Disable unnecessary services -----
-    # Description: stop+mask os_prep_services_disable (avahi/cups/bluetooth defaults).
-    #   Fail-fast wired when os_prep_fail_fast=true; per-item failures logged.
     - name: Disable unnecessary services
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -421,7 +376,7 @@
         - item | length > 0
         - os_prep_services_disable | length > 0
       register: disable_services_result
-      failed_when: false
+      failed_when: false  # best-effort hygiene: absent optional units must not block, Warn + opt-in fail-fast below report real failures
       changed_when: (disable_services_result.changed | default(false))
 
     - name: LOG - Service disable results
@@ -453,7 +408,6 @@
         state: disabled
       when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool
       register: selinux_result
-      failed_when: false
 
     - name: LOG - SELinux result
       ansible.builtin.debug:
@@ -468,7 +422,6 @@
       ansible.builtin.command: swapoff -a
       when: os_prep_swap_off | bool
       register: swapoff_result
-      failed_when: false
       changed_when: (swapoff_result.rc | default(1)) == 0 and (swapoff_result.stdout | default('')) != ''
 
     - name: Disable swap - unmount swap mountpoints
@@ -477,7 +430,6 @@
         state: unmounted
       loop: "{{ os_prep_swap_mounts }}"
       when: os_prep_swap_off | bool
-      failed_when: false
 
     - name: Check if fstab already has swap line commented
       ansible.builtin.stat:
@@ -518,7 +470,6 @@
         - fstab_conf_overwrite is defined
         - fstab_conf_overwrite == 'yes'
       register: fstab_result
-      failed_when: false
       changed_when: (fstab_result.changed | default(false))
 
     - name: Disable swap - stop and mask systemd-swap service (modern distros)
@@ -530,7 +481,6 @@
       when: os_prep_swap_off | bool
       register: systemd_swap_result
       ignore_errors: yes
-      failed_when: false
 
     - name: Disable swap - mask swap.target to prevent any swap units
       ansible.builtin.systemd:
@@ -541,14 +491,13 @@
       when: os_prep_swap_off | bool
       register: swap_target_result
       ignore_errors: yes
-      failed_when: false
 
     - name: Disable swap - find all active .swap units
       ansible.builtin.shell: systemctl list-units --type=swap --state=active --no-legend | awk '{print $1}'
       when: os_prep_swap_off | bool
       register: active_swap_units
       changed_when: false
-      failed_when: false
+      failed_when: false  # probe: listing active units; empty output is valid
 
     - name: Disable swap - stop and mask each active .swap unit
       ansible.builtin.systemd:
@@ -561,7 +510,6 @@
         - os_prep_swap_off | bool
         - (active_swap_units.stdout_lines | default([]) | length) > 0
       ignore_errors: yes
-      failed_when: false
 
     - name: Disable swap - disable zram-generator if present
       ansible.builtin.systemd:
@@ -572,7 +520,6 @@
       when: os_prep_swap_off | bool
       register: zram_result
       ignore_errors: yes
-      failed_when: false
 
     - name: LOG - Swap handling summary
       ansible.builtin.debug:
@@ -600,13 +547,12 @@
         done
       register: ssh_compat_raw
       changed_when: false
-      failed_when: false
+      failed_when: false  # read-only probe: missing sshd_config/settings are reported, never a prep failure
 
     - name: LOG - SSH compatibility for this role (no changes made)
       ansible.builtin.debug:
         msg: "SSH compat (role={{ role_name | default('common') }}): {{ ssh_compat_raw.stdout | default('unreadable') | regex_replace('\\n', '; ') }} — playbook changed nothing; fix manually if Ansible cannot connect."
       when: os_prep_log_level in ['info', 'debug']
-      failed_when: false
 
   handlers:
     - name: Restart time service

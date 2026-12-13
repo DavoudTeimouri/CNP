@@ -14,7 +14,8 @@
   become: yes
   gather_facts: yes
   vars_files:
-    - vars/main.yml
+    - vars/common.yml
+    - vars/runtime.yml
     - sysctl/container-runtime.yml
   vars:
     role_name: container-runtime
@@ -36,16 +37,14 @@
         prompt: "Container runtime: [1] Docker [2] Podman [1]: "
       when: container_runtime_choice == 'prompt'
       register: container_choice_prompt
-      failed_when: false
 
     - name: Container runtime - resolve choice
       ansible.builtin.set_fact:
         container_runtime_effective: >-
           {{ {'1': 'docker', '2': 'podman', '': 'docker', 'docker': 'docker', 'podman': 'podman'}
              [((container_choice_prompt.user_input | default('1') if container_choice_prompt is defined else '1') | string | lower) if container_runtime_choice == 'prompt' else container_runtime_choice | lower] | default('invalid') }}
-      failed_when: false
 
-    - name: LOG - Effective runtime configuration (customize via -e or vars/main.yml)
+    - name: LOG - Effective runtime configuration (customize via -e or vars/*.yml)
       ansible.builtin.debug:
         msg: >-
           Runtime={{ container_runtime_effective }};
@@ -82,7 +81,6 @@
       loop: "{{ container_sysctl | dict2items }}"
       when: (container_sysctl | default({}) | length) > 0
       register: container_sysctl_result
-      failed_when: false
       changed_when: (container_sysctl_result.changed | default(false))
 
     - name: LOG - Runtime sysctl result
@@ -98,7 +96,6 @@
         state: present
         reload: yes
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
-      failed_when: false
 
     # ----- Block: Runtime packages + Compose check -----
     # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
@@ -108,7 +105,6 @@
         name: "{{ container_runtime_packages[container_runtime_effective][ansible_os_family] | default([]) }}"
         state: present
       register: container_pkg_result
-      failed_when: false
       changed_when: container_pkg_result.changed | default(false)
 
     - name: LOG - Runtime packages result
@@ -120,7 +116,7 @@
       ansible.builtin.command: "{{ 'docker compose version' if container_runtime_effective == 'docker' else 'podman-compose --version' }}"
       register: container_compose_check
       changed_when: false
-      failed_when: false
+      failed_when: false  # probe: missing Compose is warned (next task), not hidden
 
     - name: Container runtime - warn if compose missing
       ansible.builtin.debug:
@@ -146,7 +142,6 @@
         - "{{ container_data_root if container_data_root | length > 0 else '/var/lib/docker' }}"
       when: container_runtime_effective == 'docker'
       register: container_docker_dirs
-      failed_when: false
       changed_when: (container_docker_dirs.changed | default(false))
 
     - name: Docker - stat daemon.json
@@ -154,7 +149,6 @@
         path: /etc/docker/daemon.json
       when: container_runtime_effective == 'docker'
       register: container_daemon_stat
-      failed_when: false
 
     - name: Docker - prompt before overwrite daemon.json
       ansible.builtin.pause:
@@ -163,7 +157,6 @@
         - container_runtime_effective == 'docker'
         - container_daemon_stat.stat.exists | default(false)
       register: container_daemon_prompt
-      failed_when: false
 
     - name: Docker - render daemon.json
       ansible.builtin.template:
@@ -177,7 +170,6 @@
         - container_runtime_effective == 'docker'
         - (container_daemon_stat.stat.exists | default(false)) == false or ((container_daemon_prompt is defined and container_daemon_prompt.skipped | default(true) == false and (container_daemon_prompt.user_input | default('no') | lower) == 'yes'))
       register: container_daemon_result
-      failed_when: false
       changed_when: container_daemon_result.changed | default(false)
       notify: Restart docker
 
@@ -198,7 +190,6 @@
       when:
         - container_runtime_effective == 'docker'
         - container_http_proxy | length > 0 or container_https_proxy | length > 0
-      failed_when: false
 
     - name: Docker - render proxy drop-in
       ansible.builtin.lineinfile:
@@ -213,7 +204,6 @@
         - container_runtime_effective == 'docker'
         - container_http_proxy | length > 0 or container_https_proxy | length > 0
       register: container_proxy_result
-      failed_when: false
       changed_when: container_proxy_result.changed | default(false)
       notify: Restart docker
 
@@ -225,7 +215,6 @@
         daemon_reload: yes
       when: container_runtime_effective == 'docker'
       register: container_docker_svc
-      failed_when: false
       changed_when: (container_docker_svc.changed | default(false))
 
     - name: LOG - Docker service result
@@ -250,7 +239,6 @@
         - /etc/containers
       when: container_runtime_effective == 'podman'
       register: container_podman_dirs
-      failed_when: false
       changed_when: (container_podman_dirs.changed | default(false))
 
     - name: Podman - stat registries.conf
@@ -258,7 +246,6 @@
         path: /etc/containers/registries.conf
       when: container_runtime_effective == 'podman'
       register: container_reg_stat
-      failed_when: false
 
     - name: Podman - prompt before overwrite registries.conf
       ansible.builtin.pause:
@@ -267,7 +254,6 @@
         - container_runtime_effective == 'podman'
         - container_reg_stat.stat.exists | default(false)
       register: container_reg_prompt
-      failed_when: false
 
     - name: Podman - render registries.conf
       ansible.builtin.template:
@@ -281,7 +267,6 @@
         - container_runtime_effective == 'podman'
         - (container_reg_stat.stat.exists | default(false)) == false or ((container_reg_prompt is defined and container_reg_prompt.skipped | default(true) == false and (container_reg_prompt.user_input | default('no') | lower) == 'yes'))
       register: container_reg_result
-      failed_when: false
       changed_when: container_reg_result.changed | default(false)
 
     - name: LOG - Podman registries.conf result
@@ -301,7 +286,6 @@
         backup: yes
       when: container_runtime_effective == 'podman'
       register: container_conf_result
-      failed_when: false
       changed_when: container_conf_result.changed | default(false)
 
     - name: Podman - enable and start service (for restart policies)
@@ -312,7 +296,6 @@
         daemon_reload: yes
       when: container_runtime_effective == 'podman'
       register: container_podman_svc
-      failed_when: false
       changed_when: (container_podman_svc.changed | default(false))
 
     - name: LOG - Podman service result

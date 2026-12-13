@@ -15,7 +15,11 @@
   become: yes
   gather_facts: yes
   vars_files:
-    - vars/main.yml
+    - vars/common.yml
+    - vars/artifact.yml
+    - vars/harbor.yml
+    - vars/nexus.yml
+    - vars/squid.yml
   vars:
     artifact_manager_choice: "{{ artifact_manager | default('prompt') }}"
 
@@ -36,27 +40,23 @@
         prompt: "Artifact manager: [1] Harbor [2] Nexus [3] Squid proxy only [4] Skip (use existing/internet) [1]: "
       when: artifact_manager_choice == 'prompt'
       register: artifact_choice_prompt
-      failed_when: false
 
     - name: Artifact - prompt user for image version (manager-specific)
       ansible.builtin.pause:
         prompt: "Harbor version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 2.13.2): "
       when: harbor_version == 'latest'
       register: artifact_harbor_version_prompt
-      failed_when: false
 
     - name: Artifact - prompt user for Nexus version
       ansible.builtin.pause:
         prompt: "Nexus version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 3.70.1): "
       when: nexus_version == 'latest'
       register: artifact_nexus_version_prompt
-      failed_when: false
 
     - name: Artifact - resolve version overrides from prompts
       ansible.builtin.set_fact:
         harbor_version_effective: "{{ ((artifact_harbor_version_prompt.user_input | default('') if artifact_harbor_version_prompt is defined else '') | string | trim) or harbor_version }}"
         nexus_version_effective: "{{ ((artifact_nexus_version_prompt.user_input | default('') if artifact_nexus_version_prompt is defined else '') | string | trim) or nexus_version }}"
-      failed_when: false
 
     - name: Artifact - resolve choice
       ansible.builtin.set_fact:
@@ -64,12 +64,10 @@
           {{ {'1': 'harbor', '2': 'nexus', '3': 'squid', '4': 'skip', '': 'harbor',
                'harbor': 'harbor', 'nexus': 'nexus', 'squid': 'squid', 'skip': 'skip'}
              [(artifact_choice_prompt.user_input | default('1') | string | lower) if artifact_manager_choice == 'prompt' else artifact_manager_choice | lower] | default('invalid') }}
-      failed_when: false
 
     - name: Artifact - resolve compose dir
       ansible.builtin.set_fact:
         artifact_compose_dir: "{{ artifact_data_root }}/{{ artifact_manager_effective }}"
-      failed_when: false
 
     # ----- Block: Image source (online vs offline tarball) -----
     # Description: stat tarball candidates on the CONTROLLER (delegate localhost), resolve
@@ -86,7 +84,7 @@
         - artifact_image_source in ['offline', 'auto']
       delegate_to: localhost
       register: artifact_offline_stat
-      failed_when: false
+      failed_when: false  # probe: tarball paths may not exist yet; resolve task decides online/offline
 
     - name: Artifact - resolve image source
       ansible.builtin.set_fact:
@@ -95,7 +93,6 @@
              else 'online' if artifact_image_source == 'online'
              else ('offline' if ((artifact_offline_stat.results | default([])) | selectattr('stat', 'defined') | selectattr('stat.exists') | list | length) > 0 else 'online') }}
         artifact_offline_tar_found: "{{ ((artifact_offline_stat.results | default([])) | selectattr('stat', 'defined') | selectattr('stat.exists') | map(attribute='item') | first) | default('') }}"
-      failed_when: false
 
     - name: LOG - Image source (online pull vs offline tar)
       ansible.builtin.debug:
@@ -107,7 +104,7 @@
           on a connected machine, copy to controller, replay with artifact_image_source=offline)
       when: artifact_manager_effective in ['harbor', 'nexus']
 
-    - name: LOG - Effective configuration (customize via -e or vars/main.yml)
+    - name: LOG - Effective configuration (customize via -e or vars/*.yml)
       ansible.builtin.debug:
         msg: >-
           Artifact manager={{ artifact_manager_effective }};
@@ -134,7 +131,6 @@
           credentials via -e/vault-if-enabled (artifact_admin_user={{ artifact_admin_user }}).
           Nothing installed. Re-run with -e artifact_manager=harbor|nexus|squid to deploy.
       when: artifact_manager_effective == 'skip'
-      failed_when: false
 
     - name: Artifact - end play when skipped
       ansible.builtin.meta: end_play
@@ -156,7 +152,7 @@
       ansible.builtin.setup:
         gather_subset:
           - hardware
-      failed_when: false
+      failed_when: false  # recommendation only: facts failure must not block deploy
 
     - name: LOG - Artifact disk recommendation (not enforced)
       ansible.builtin.debug:
@@ -179,7 +175,7 @@
       loop: "{{ [artifact_http_port] + ([artifact_https_port] if artifact_tls_cert | length > 0 else []) }}"
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_ports_result
-      failed_when: false
+      failed_when: false  # preflight probe: LOG task reports occupied ports; deploy continues by design
       ignore_unreachable: true
 
     - name: LOG - Artifact ports check result
@@ -193,7 +189,7 @@
     - name: Artifact - check container runtime present
       ansible.builtin.command: "{{ 'docker --version' if container_runtime | default('docker') == 'docker' else 'podman --version' }}"
       register: artifact_runtime_check
-      failed_when: false
+      failed_when: false  # probe: LOG task prints prep hint when runtime is missing
       changed_when: false
       when: artifact_manager_effective in ['harbor', 'nexus']
 
@@ -205,7 +201,7 @@
           ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker|podman
           -e container_insecure_registries='["{{ artifact_hostname }}"]'
           -e container_registry_mirrors='["https://{{ artifact_hostname }}"]'
-          (customize bridge/pool/mtu/log vars in vars/main.yml). Deploy assumes runtime ready.
+          (customize bridge/pool/mtu/log vars in vars/runtime.yml). Deploy assumes runtime ready.
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
         - os_prep_log_level in ['info', 'debug']
@@ -236,7 +232,6 @@
         - "{{ artifact_data_root }}/squid/tls"
       when: artifact_manager_effective in ['harbor', 'nexus', 'squid']
       register: artifact_dirs_result
-      failed_when: false
       changed_when: (artifact_dirs_result.changed | default(false))
 
     - name: LOG - Artifact directories result
@@ -252,7 +247,6 @@
       loop: "{{ ['docker-compose.yml'] if artifact_manager_effective in ['harbor', 'nexus'] else ['squid.conf'] }}"
       when: artifact_manager_effective in ['harbor', 'nexus', 'squid']
       register: artifact_conf_exists
-      failed_when: false
 
     - name: Artifact - prompt before overwrite
       ansible.builtin.pause:
@@ -263,7 +257,6 @@
         - item.stat.exists | default(false)
         - artifact_config_overwrite == 'prompt'
       register: artifact_conf_prompt
-      failed_when: false
 
     - name: Artifact - default overwrite decisions for new files
       ansible.builtin.set_fact:
@@ -273,7 +266,6 @@
         - artifact_manager_effective in ['harbor', 'nexus', 'squid']
         - not (item.stat.exists | default(false))
         - artifact_config_overwrite not in ['yes', 'no']
-      failed_when: false
 
     - name: Artifact - overwrite decisions from config var
       ansible.builtin.set_fact:
@@ -283,7 +275,6 @@
         - artifact_manager_effective in ['harbor', 'nexus', 'squid']
         - item.stat.exists | default(false)
         - artifact_config_overwrite in ['yes', 'no']
-      failed_when: false
 
     - name: Artifact - overwrite decisions from prompt answers
       ansible.builtin.set_fact:
@@ -292,7 +283,6 @@
       when:
         - artifact_manager_effective in ['harbor', 'nexus', 'squid']
         - artifact_config_overwrite == 'prompt'
-      failed_when: false
 
     # ----- Offline images (first install without an artifact repository yet) -----
     # ----- Block: Offline image load -----
@@ -308,7 +298,6 @@
         - artifact_image_source_effective == 'offline'
         - artifact_offline_tar_found | length > 0
       register: artifact_offline_copy_result
-      failed_when: false
       changed_when: artifact_offline_copy_result.changed | default(false)
 
     - name: LOG - Offline tarball copy result
@@ -326,7 +315,7 @@
         - artifact_image_source_effective == 'offline'
         - artifact_offline_copy_result is succeeded
       register: artifact_offline_load_result
-      failed_when: false
+      failed_when: false  # probe: custom fail task below always stops on rc!=0 with re-export instructions
       changed_when: (artifact_offline_load_result.rc | default(1)) == 0
 
     - name: LOG - Offline docker load result
@@ -344,8 +333,6 @@
         - artifact_manager_effective in ['harbor', 'nexus']
         - artifact_image_source_effective == 'offline'
         - (artifact_offline_load_result.rc | default(1)) != 0
-        - os_prep_fail_fast | bool
-      failed_when: false  # gated by os_prep_fail_fast above; LOG task reports failure either way
 
     # ----- Harbor -----
     # ----- Block: Harbor deploy -----
@@ -387,7 +374,6 @@
         - artifact_manager_effective == 'harbor'
         - artifact_conf_overwrites['docker-compose.yml'] | default('yes') == 'yes'
       register: harbor_compose_result
-      failed_when: false
       changed_when: harbor_compose_result.changed | default(false)
 
     - name: LOG - Harbor compose result
@@ -401,9 +387,10 @@
       ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
-      when: artifact_manager_effective == 'harbor'
+      when:
+        - artifact_manager_effective == 'harbor'
+        - not ansible_check_mode
       register: harbor_up_result
-      failed_when: false
       changed_when: (harbor_up_result.rc | default(1)) == 0
 
     - name: LOG - Harbor up result
@@ -429,7 +416,6 @@
         - artifact_manager_effective == 'nexus'
         - artifact_conf_overwrites['docker-compose.yml'] | default('yes') == 'yes'
       register: nexus_compose_result
-      failed_when: false
       changed_when: nexus_compose_result.changed | default(false)
 
     - name: LOG - Nexus compose result
@@ -443,9 +429,10 @@
       ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
-      when: artifact_manager_effective == 'nexus'
+      when:
+        - artifact_manager_effective == 'nexus'
+        - not ansible_check_mode
       register: nexus_up_result
-      failed_when: false
       changed_when: (nexus_up_result.rc | default(1)) == 0
 
     - name: LOG - Nexus up result
@@ -465,7 +452,6 @@
         state: present
       when: artifact_manager_effective == 'squid'
       register: squid_pkg_result
-      failed_when: false
       changed_when: squid_pkg_result.changed | default(false)
 
     - name: LOG - Squid package result
@@ -486,7 +472,6 @@
         - artifact_manager_effective == 'squid'
         - artifact_conf_overwrites['squid.conf'] | default('yes') == 'yes'
       register: squid_conf_result
-      failed_when: false
       changed_when: squid_conf_result.changed | default(false)
 
     - name: LOG - Squid config result
@@ -504,7 +489,6 @@
         daemon_reload: yes
       when: artifact_manager_effective == 'squid'
       register: squid_svc_result
-      failed_when: false
       changed_when: (squid_svc_result.changed | default(false))
 
     - name: LOG - Squid service result
@@ -526,7 +510,6 @@
         timeout: 120
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_wait_result
-      failed_when: false
 
     - name: LOG - Artifact repository ready result
       ansible.builtin.debug:

@@ -2,7 +2,7 @@
 # Description: single-service Compose for Nexus on its own host; data/logs bind-mounted
 #   under /workspace/projects/nexus/. Ports: UI 8081, docker hosted/proxy per vars.
 # Usage: template only — edit nexus_*/container_* vars, deploy via deploy playbook.
-# Advanced knobs: vars/main.yml nexus_* (heap, ports, anonymous pull, blob stores, admin password vault-only).
+# Advanced knobs: vars/*.yml nexus_* (heap, ports, anonymous pull, blob stores, admin password vault-only).
 services:
 # Service: nexus — single-container Nexus Repository (UI + docker hosted/proxy ports).
 #   Heap/direct via nexus_* vars (Sonatype sizing); optional CPU/mem caps via deploy.resources.
