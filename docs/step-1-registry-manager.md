@@ -23,10 +23,11 @@ All customization variables are printed at play start. Override with `-e` or `op
 ## Prepare target OS
 
 ```bash
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
-  -e os_prep_role=registry -e os_prep_new_host_setup=true \
+ansible-playbook -i inventory.yml ops/ansible/os-prep-registry.yml \
   --vault-password-file /workspace/.vault_pass
 ```
+
+Role wrapper imports `os-prep-common.yml` first, then applies registry-role extras (packages/services/sysctl from `vars/main.yml`). Each future role gets its own `os-prep-<role>.yml` wrapper; common logic stays shared.
 
 Deploy playbook re-checks role requirements before installing: free disk ≥ `registry_min_free_gb` (default 100 GB), registry ports free, then installs container runtime if needed.
 

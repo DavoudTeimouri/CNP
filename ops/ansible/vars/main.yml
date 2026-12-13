@@ -44,10 +44,8 @@ os_prep_sysctl:
   net.bridge.bridge-nf-call-ip6tables: 1
   vm.swappiness: 10
 
-# SSH hardening
-os_prep_ssh_harden: true
-os_prep_ssh_root_login: "no"
-os_prep_ssh_password_auth: "no"
+# SSH compatibility check only (no hardening, no edits)
+os_prep_ssh_check_only: true
 
 # OS Update configuration
 os_prep_update_os: false          # if true, run package updates
@@ -60,9 +58,13 @@ os_prep_role: ""                  # any role name defined in os_prep_role_* maps
 os_prep_new_host_setup: false     # if true, run role-specific setup
 os_prep_new_host_role: "{{ os_prep_role }}"
 role_name: "{{ os_prep_role }}"     # canonical name used by os-prep.yml role tasks
-os_prep_role_packages: {}         # { role_name: [package1, package2] }
-os_prep_role_services_enable: {}  # { role_name: [svc1, svc2] }
-os_prep_role_sysctl: {}           # { role_name: {key: value} }
+os_prep_role_packages:
+  registry: []        # container runtime comes from deploy-registry.yml, not OS prep
+  # future roles added here as their wrappers land
+os_prep_role_services_enable:
+  registry: []
+os_prep_role_sysctl:
+  registry: {}
 
 # Mandatory logging / error handling configuration
 os_prep_log_level: "info"          # debug, info, warn, error

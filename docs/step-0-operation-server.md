@@ -138,7 +138,7 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file 
 5. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `root:root`
 6. Generate ed25519 SSH key for `root` (public key shown)
 7. Create `/workspace/.vault_pass` (asks before overwrite)
-8. Harden SSH (asks before overwrite, timestamped backup first)
+8. Check SSH compatibility for control-node role (check only — no hardening, no edits)
 9. Clone repo to `/workspace/ansible` if missing
 10. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
 
@@ -155,7 +155,7 @@ All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
 | `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
 | `os_prep_time_manage` | true | manage chrony time sync |
 | `os_prep_swap_off` | true | disable swap |
-| `os_prep_ssh_harden` | true | disable root login & password auth |
+| `os_prep_ssh_check_only` | true | SSH compatibility check only (no hardening, no edits) |
 
 ## Mandatory Logging & Error Handling
 

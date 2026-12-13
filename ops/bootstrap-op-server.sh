@@ -327,22 +327,25 @@ fi
 chown root:root "$VAULT_PASS_FILE"
 chmod 600 "$VAULT_PASS_FILE"
 
-# 8. Harden SSH
-log_step "Hardening SSH"
+# 8. Check SSH compatibility for control-node role (check only — no hardening, no edits)
+log_step "Checking SSH compatibility"
 SSHD_CONFIG=/etc/ssh/sshd_config
-OVERWRITE_SSH="yes"
 if [[ -f "$SSHD_CONFIG" ]]; then
-  cp "$SSHD_CONFIG" "$SSHD_CONFIG.bak.$(date +%s)"
-  read -r -p "SSH config already exists at ${SSHD_CONFIG}. Overwrite with hardened settings? (yes/no): " OVERWRITE_SSH
-  OVERWRITE_SSH="${OVERWRITE_SSH:-yes}"
-fi
-if [[ "${OVERWRITE_SSH,,}" == "yes" ]]; then
-  sed -i 's/^#?PermitRootLogin.*/PermitRootLogin no/' "$SSHD_CONFIG"
-  sed -i 's/^#?PasswordAuthentication.*/PasswordAuthentication no/' "$SSHD_CONFIG"
-  systemctl reload sshd || systemctl reload ssh
-  log_success "SSH config hardened at ${SSHD_CONFIG}"
+  PERMIT_ROOT="$(grep -E '^[[:space:]]*PermitRootLogin' "$SSHD_CONFIG" | tail -1 | awk '{print $2}' || true)"
+  PASS_AUTH="$(grep -E '^[[:space:]]*PasswordAuthentication' "$SSHD_CONFIG" | tail -1 | awk '{print $2}' || true)"
+  log_info "SSH settings: PermitRootLogin=${PERMIT_ROOT:-<default>} PasswordAuthentication=${PASS_AUTH:-<default>} (no changes made)"
+  case "${PERMIT_ROOT,,}" in
+    no|prohibit-password|forced-commands-only)
+      log_warn "PermitRootLogin is restricted. Ansible from Operation Server must use the user/key allowed by sshd (check sshd_config + authorized_keys). Bootstrap does not change it."
+      ;;
+  esac
+  case "${PASS_AUTH,,}" in
+    no)
+      log_warn "PasswordAuthentication is disabled. Ensure key-based login works for the Ansible user before running playbooks."
+      ;;
+  esac
 else
-  log_info "SSH config left unchanged at ${SSHD_CONFIG}"
+  log_warn "No ${SSHD_CONFIG} found — cannot verify SSH settings (no changes made)."
 fi
 
 # 9. Clone this repo (if not already present)

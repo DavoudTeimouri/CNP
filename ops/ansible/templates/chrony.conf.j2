@@ -1,9 +1,0 @@
-server {{ os_prep_time_servers[0] }} iburst
-server {{ os_prep_time_servers[1] }} iburst
-server {{ os_prep_time_servers[2] }} iburst
-server {{ os_prep_time_servers[3] }} iburst
-driftfile /var/lib/chrony/drift
-makestep 1.0 3
-rtcsync
-allow 127.0.0.1
-logdir /var/log/chrony
