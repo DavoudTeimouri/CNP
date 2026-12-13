@@ -44,7 +44,7 @@
           - os_prep_role_packages['artifact-repository'] is defined
         fail_msg: "os_prep_role_packages['artifact-repository'] missing in vars/main.yml"
       register: artifact_role_assert
-      failed_when: false
+      failed_when: false  # log-only assert (next LOG task surfaces FAILED); role tasks below no-op safely
 
     - name: LOG - Artifact-repository role vars result
       ansible.builtin.debug:

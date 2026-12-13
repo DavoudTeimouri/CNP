@@ -9,7 +9,7 @@ The operation server is the control node. Everything runs from here.
 
 | Item | Value |
 |------|-------|
-| OS | Any supported Debian-family or RedHat-family release (see [Supported operating systems](../supported-os.md)) |
+| OS | Any supported Debian-family or RedHat-family release (see [Supported operating systems](supported-os.md)) |
 | CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
 | Access | root via `sudo su -` (no extra user created) |
 | Network | Static IP or reserved DHCP, outbound to required repositories (preflight-checked) |
@@ -234,7 +234,7 @@ If you see this on a manual run, use a venv instead: `python3 -m venv /workspace
 
 ### Bootstrap fails: unsupported OS
 
-Supported: any Debian-family or RedHat-family release (see [Supported operating systems](../supported-os.md)). Check `/etc/os-release` — `ID` must match one family.
+Supported: any Debian-family or RedHat-family release (see [Supported operating systems](supported-os.md)). Check `/etc/os-release` — `ID` must match one family.
 
 ### Package source problems
 

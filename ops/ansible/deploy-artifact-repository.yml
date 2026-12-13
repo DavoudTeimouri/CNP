@@ -345,7 +345,7 @@
         - artifact_image_source_effective == 'offline'
         - (artifact_offline_load_result.rc | default(1)) != 0
         - os_prep_fail_fast | bool
-      failed_when: false
+      failed_when: false  # gated by os_prep_fail_fast above; LOG task reports failure either way
 
     # ----- Harbor -----
     # ----- Block: Harbor deploy -----

@@ -176,6 +176,7 @@ harbor_ldap_url: ""
 harbor_ldap_search_base: ""
 harbor_ldap_search_user: ""
 harbor_ldap_filter: "(objectClass=person)"
+harbor_ldap_timeout: 5             # seconds; LDAP bind/search timeout (env LDAP_TIMEOUT)
 harbor_csrf_key: ""          # empty = fall back to db password secret
 harbor_smtp_host: ""
 harbor_smtp_port: 25
@@ -218,6 +219,7 @@ squid_cache_l2: 256
 squid_dns_servers: ["1.1.1.1", "8.8.8.8"]
 squid_forwarded_for: false
 squid_via: false
+squid_visible_hostname: "squid-proxy"  # Squid visible_hostname (shown in error pages)
 squid_refresh_ftp: "1440 20% 10080"
 squid_refresh_default: ". 4320 20% 43200"
 squid_acls:
