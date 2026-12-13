@@ -1,0 +1,63 @@
+---
+# Role-specific setup tasks for new host / new role onboarding.
+# Included by os-prep.yml when os_prep_new_host_setup: true and os_prep_new_host_role is set.
+#
+# Usage:
+#   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
+#     -e os_prep_new_host_setup=true -e os_prep_new_host_role=worker
+#
+# Per-role packages/services/sysctl are defined in vars/main.yml:
+#   os_prep_role_packages: { worker: ["python3", "nginx"] }
+#   os_prep_role_services_enable: { worker: ["nginx"] }
+#   os_prep_role_sysctl: { control_plane: { "net.ipv4.ip_forward": 1 } }
+
+- name: New host - set role fact
+  ansible.builtin.set_fact:
+    new_host_role: "{{ os_prep_new_host_role | default(os_prep_role) }}"
+
+- name: New host - install role-specific packages
+  ansible.builtin.package:
+    name: "{{ os_prep_role_packages[new_host_role] | default([]) }}"
+    state: present
+  when:
+    - os_prep_role_packages is defined
+    - os_prep_role_packages[new_host_role] is defined
+    - os_prep_role_packages[new_host_role] | length > 0
+  register: new_host_packages_result
+  failed_when: false
+  changed_when: new_host_packages_result.changed
+
+- name: New host - enable role-specific services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: yes
+  loop: "{{ os_prep_role_services_enable[new_host_role] | default([]) }}"
+  when:
+    - os_prep_role_services_enable is defined
+    - os_prep_role_services_enable[new_host_role] is defined
+    - os_prep_role_services_enable[new_host_role] | length > 0
+  register: new_host_services_result
+  failed_when: false
+  changed_when: new_host_services_result.changed
+
+- name: New host - apply role-specific sysctl
+  ansible.builtin.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    state: present
+    sysctl_set: yes
+    reload: yes
+  loop: "{{ os_prep_role_sysctl[new_host_role] | default({}) | dict2items }}"
+  when:
+    - os_prep_role_sysctl is defined
+    - os_prep_role_sysctl[new_host_role] is defined
+    - os_prep_role_sysctl[new_host_role] | length > 0
+  register: new_host_sysctl_result
+  failed_when: false
+  changed_when: new_host_sysctl_result.changed
+
+- name: New host - log role setup summary
+  ansible.builtin.debug:
+    msg: "New host {{ inventory_hostname }} role {{ new_host_role }} setup complete: {{ new_host_packages_result.changed | ternary('packages changed','packages ok') }}, {{ new_host_services_result.results | selectattr('changed') | list | length }} services started, {{ new_host_sysctl_result.results | selectattr('changed') | list | length }} sysctl applied"
+  when: os_prep_log_level in ['info', 'debug']

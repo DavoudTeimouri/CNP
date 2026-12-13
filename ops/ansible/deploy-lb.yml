@@ -37,6 +37,7 @@
 
     lb_conf_dir: "/etc/load-balancer"
     nginx_conf_dir: "/etc/nginx"
+    lb_config_overwrite: "{{ lb_config_overwrite | default('prompt') }}"
 
   pre_tasks:
     - name: LOG - Load balancer deploy start
@@ -95,6 +96,32 @@
         msg: "LB directories: {{ 'changed' if lb_dirs.changed else 'ok' }}{{ ' - failed' if lb_dirs.failed else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
+    - name: Check if Nginx config already exists
+      ansible.builtin.stat:
+        path: "{{ lb_conf_dir }}/nginx/nginx.conf"
+      register: nginx_conf_exists
+
+    - name: Set Nginx config overwrite decision
+      ansible.builtin.set_fact:
+        nginx_conf_overwrite: "{{ lb_config_overwrite }}"
+      when: lb_config_overwrite in ['yes', 'no']
+
+    - name: Prompt user to confirm Nginx config overwrite
+      ansible.builtin.pause:
+        prompt: "Nginx config already exists at {{ lb_conf_dir }}/nginx/nginx.conf. Overwrite? (yes/no): "
+      register: nginx_conf_prompt
+      when:
+        - nginx_conf_exists.stat.exists == true
+        - lb_config_overwrite == 'prompt'
+
+    - name: Set Nginx config overwrite from prompt
+      ansible.builtin.set_fact:
+        nginx_conf_overwrite: "{{ nginx_conf_prompt.user_input | default('no') | lower }}"
+      when:
+        - nginx_conf_exists.stat.exists == true
+        - lb_config_overwrite == 'prompt'
+        - nginx_conf_prompt is defined
+
     - name: Deploy Nginx load balancer config
       ansible.builtin.template:
         src: ../templates/lb-nginx.conf.j2
@@ -105,11 +132,45 @@
       register: nginx_conf
       failed_when: false
       changed_when: nginx_conf.changed
+      when: nginx_conf_overwrite == 'yes'
+
+    - name: LOG - Nginx config skipped (user declined overwrite)
+      ansible.builtin.debug:
+        msg: "Nginx config skipped: existing file preserved at {{ lb_conf_dir }}/nginx/nginx.conf"
+      when:
+        - nginx_conf_exists.stat.exists == true
+        - nginx_conf_overwrite != 'yes'
 
     - name: LOG - Nginx config result
       ansible.builtin.debug:
         msg: "Nginx config: {{ 'changed' if nginx_conf.changed else 'ok' }}{{ ' - failed' if nginx_conf.failed else '' }}"
       when: os_prep_log_level in ['info', 'debug']
+
+    - name: Check if Keepalived config already exists
+      ansible.builtin.stat:
+        path: "{{ lb_conf_dir }}/keepalived/keepalived.conf"
+      register: keepalived_conf_exists
+
+    - name: Set Keepalived config overwrite decision
+      ansible.builtin.set_fact:
+        keepalived_conf_overwrite: "{{ lb_config_overwrite }}"
+      when: lb_config_overwrite in ['yes', 'no']
+
+    - name: Prompt user to confirm Keepalived config overwrite
+      ansible.builtin.pause:
+        prompt: "Keepalived config already exists at {{ lb_conf_dir }}/keepalived/keepalived.conf. Overwrite? (yes/no): "
+      register: keepalived_conf_prompt
+      when:
+        - keepalived_conf_exists.stat.exists == true
+        - lb_config_overwrite == 'prompt'
+
+    - name: Set Keepalived config overwrite from prompt
+      ansible.builtin.set_fact:
+        keepalived_conf_overwrite: "{{ keepalived_conf_prompt.user_input | default('no') | lower }}"
+      when:
+        - keepalived_conf_exists.stat.exists == true
+        - lb_config_overwrite == 'prompt'
+        - keepalived_conf_prompt is defined
 
     - name: Deploy Keepalived VRRP config
       ansible.builtin.template:
@@ -121,11 +182,45 @@
       register: keepalived_conf
       failed_when: false
       changed_when: keepalived_conf.changed
+      when: keepalived_conf_overwrite == 'yes'
+
+    - name: LOG - Keepalived config skipped (user declined overwrite)
+      ansible.builtin.debug:
+        msg: "Keepalived config skipped: existing file preserved at {{ lb_conf_dir }}/keepalived/keepalived.conf"
+      when:
+        - keepalived_conf_exists.stat.exists == true
+        - keepalived_conf_overwrite != 'yes'
 
     - name: LOG - Keepalived config result
       ansible.builtin.debug:
         msg: "Keepalived config: {{ 'changed' if keepalived_conf.changed else 'ok' }}{{ ' - failed' if keepalived_conf.failed else '' }}"
       when: os_prep_log_level in ['info', 'debug']
+
+    - name: Check if HAProxy config already exists
+      ansible.builtin.stat:
+        path: "{{ lb_conf_dir }}/haproxy/haproxy.cfg"
+      register: haproxy_conf_exists
+
+    - name: Set HAProxy config overwrite decision
+      ansible.builtin.set_fact:
+        haproxy_conf_overwrite: "{{ lb_config_overwrite }}"
+      when: lb_config_overwrite in ['yes', 'no']
+
+    - name: Prompt user to confirm HAProxy config overwrite
+      ansible.builtin.pause:
+        prompt: "HAProxy config already exists at {{ lb_conf_dir }}/haproxy/haproxy.cfg. Overwrite? (yes/no): "
+      register: haproxy_conf_prompt
+      when:
+        - haproxy_conf_exists.stat.exists == true
+        - lb_config_overwrite == 'prompt'
+
+    - name: Set HAProxy config overwrite from prompt
+      ansible.builtin.set_fact:
+        haproxy_conf_overwrite: "{{ haproxy_conf_prompt.user_input | default('no') | lower }}"
+      when:
+        - haproxy_conf_exists.stat.exists == true
+        - lb_config_overwrite == 'prompt'
+        - haproxy_conf_prompt is defined
 
     - name: Deploy HAProxy alternative config
       ansible.builtin.template:
@@ -137,6 +232,14 @@
       register: haproxy_conf
       failed_when: false
       changed_when: haproxy_conf.changed
+      when: haproxy_conf_overwrite == 'yes'
+
+    - name: LOG - HAProxy config skipped (user declined overwrite)
+      ansible.builtin.debug:
+        msg: "HAProxy config skipped: existing file preserved at {{ lb_conf_dir }}/haproxy/haproxy.cfg"
+      when:
+        - haproxy_conf_exists.stat.exists == true
+        - haproxy_conf_overwrite != 'yes'
 
     - name: LOG - HAProxy config result
       ansible.builtin.debug:

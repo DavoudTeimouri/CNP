@@ -42,7 +42,6 @@
               - software-properties-common
             state: present
           register: prereq_install_debian
-          failed_when: false
           changed_when: prereq_install_debian.changed
           when: ansible_os_family == 'Debian'
 
@@ -60,7 +59,6 @@
               - gnupg2
             state: present
           register: prereq_install_rhel
-          failed_when: false
           changed_when: prereq_install_rhel.changed
           when: ansible_os_family == 'RedHat'
 
@@ -76,20 +74,14 @@
         state: present
         update_cache: yes
       register: fb_repo_debian
-      failed_when: false
       changed_when: fb_repo_debian.changed
-      when:
-        - ansible_os_family == 'Debian'
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
+      when: ansible_os_family == 'Debian'
 
     - name: LOG - Filebeat apt repo result
       ansible.builtin.debug:
         msg: "Filebeat apt repo: {{ 'changed' if fb_repo_debian.changed else 'ok' }}{{ ' - FAILED' if fb_repo_debian.failed else '' }}"
       when:
         - ansible_os_family == 'Debian'
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
         - os_prep_log_level in ['info', 'debug']
 
     - name: LOG - Add Filebeat GPG key (RHEL-family)
@@ -97,20 +89,14 @@
         key: "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
         state: present
       register: fb_gpg_rhel
-      failed_when: false
       changed_when: fb_gpg_rhel.changed
-      when:
-        - ansible_os_family == 'RedHat'
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
+      when: ansible_os_family == 'RedHat'
 
     - name: LOG - GPG key result (RHEL)
       ansible.builtin.debug:
         msg: "Elastic GPG key: {{ 'changed' if fb_gpg_rhel.changed else 'ok' }}{{ ' - FAILED' if fb_gpg_rhel.failed else '' }}"
       when:
         - ansible_os_family == 'RedHat'
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
         - os_prep_log_level in ['info', 'debug']
 
     - name: LOG - Add Filebeat yum repository (RHEL-family)
@@ -123,20 +109,14 @@
         enabled: yes
         state: present
       register: fb_repo_rhel
-      failed_when: false
       changed_when: fb_repo_rhel.changed
-      when:
-        - ansible_os_family == 'RedHat'
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
+      when: ansible_os_family == 'RedHat'
 
     - name: LOG - Filebeat yum repo result
       ansible.builtin.debug:
         msg: "Filebeat yum repo: {{ 'changed' if fb_repo_rhel.changed else 'ok' }}{{ ' - FAILED' if fb_repo_rhel.failed else '' }}"
       when:
         - ansible_os_family == 'RedHat'
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
         - os_prep_log_level in ['info', 'debug']
 
     - name: LOG - Install Filebeat package
@@ -147,7 +127,6 @@
             state: present
             update_cache: yes
           register: fb_install_debian
-          failed_when: false
           changed_when: fb_install_debian.changed
           when: ansible_os_family == 'Debian'
 
@@ -157,32 +136,24 @@
             state: present
             update_cache: yes
           register: fb_install_rhel
-          failed_when: false
           changed_when: fb_install_rhel.changed
           when: ansible_os_family == 'RedHat'
-      register: fb_install
-      failed_when: false
-      changed_when: fb_install.changed
-      when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
+      rescue:
+        - name: LOG - Filebeat install rescue
+          ansible.builtin.debug:
+            msg: "Filebeat package installation failed on {{ inventory_hostname }}"
 
     - name: LOG - Filebeat install result
       ansible.builtin.debug:
-        msg: "Filebeat install: {{ 'changed' if fb_install.changed else 'ok' }}{{ ' - FAILED' if fb_install.failed else '' }}"
-      when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
-        - os_prep_log_level in ['info', 'debug']
+        msg: "Filebeat install: {{ 'changed' if (fb_install_debian is defined and fb_install_debian.changed) or (fb_install_rhel is defined and fb_install_rhel.changed) else 'ok' }}{{ ' - FAILED' if (fb_install_debian is defined and fb_install_debian.failed) or (fb_install_rhel is defined and fb_install_rhel.failed) else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
 
     - name: Fail fast if Filebeat install failed
       ansible.builtin.fail:
         msg: "Filebeat installation failed on {{ inventory_hostname }}"
       when:
-        - fb_install.failed
+        - (fb_install_debian is defined and fb_install_debian.failed) or (fb_install_rhel is defined and fb_install_rhel.failed)
         - os_prep_fail_fast | bool
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
 
     - name: LOG - Create Filebeat directories
       ansible.builtin.file:
@@ -196,19 +167,12 @@
         - "{{ fb_log_dir }}"
         - "{{ fb_conf_dir }}/certs"
       register: fb_dirs
-      failed_when: false
       changed_when: fb_dirs.changed
-      when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
 
     - name: LOG - Filebeat directories result
       ansible.builtin.debug:
         msg: "Filebeat directories: {{ 'changed' if fb_dirs.changed else 'ok' }}{{ ' - FAILED' if fb_dirs.failed else '' }}"
-      when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
-        - os_prep_log_level in ['info', 'debug']
+      when: os_prep_log_level in ['info', 'debug']
 
     - name: LOG - Render Filebeat configuration
       ansible.builtin.template:
@@ -218,19 +182,16 @@
         group: root
         mode: "0644"
       register: fb_conf_rendered
-      failed_when: false
       changed_when: fb_conf_rendered.changed
       when:
         - log_server_type != 'none'
         - log_forwarder == 'filebeat'
+        - fb_conf_overwrite == 'yes'
 
     - name: LOG - Filebeat config rendered result
       ansible.builtin.debug:
         msg: "Filebeat config rendered: {{ 'changed' if fb_conf_rendered.changed else 'ok' }}{{ ' - FAILED' if fb_conf_rendered.failed else '' }}"
-      when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
-        - os_prep_log_level in ['info', 'debug']
+      when: os_prep_log_level in ['info', 'debug']
 
     - block:
         - name: LOG - Copy Filebeat TLS CA cert
@@ -242,7 +203,6 @@
             mode: "0644"
             remote_src: yes
           register: fb_cert_ca
-          failed_when: false
 
         - name: LOG - Copy Filebeat TLS client cert
           ansible.builtin.copy:
@@ -253,7 +213,6 @@
             mode: "0644"
             remote_src: yes
           register: fb_cert_client
-          failed_when: false
 
         - name: LOG - Copy Filebeat TLS client key
           ansible.builtin.copy:
@@ -264,7 +223,6 @@
             mode: "0600"
             remote_src: yes
           register: fb_cert_key
-          failed_when: false
 
         - name: LOG - Filebeat certs result
           ansible.builtin.debug:
@@ -282,26 +240,17 @@
         enabled: yes
         daemon_reload: yes
       register: fb_service
-      failed_when: false
       changed_when: fb_service.changed
-      when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
 
     - name: LOG - Filebeat service result
       ansible.builtin.debug:
         msg: "Filebeat service: {{ 'started' if fb_service.changed else 'ok' }}{{ ' - FAILED' if fb_service.failed else '' }}"
-      when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
-        - os_prep_log_level in ['info', 'debug']
+      when: os_prep_log_level in ['info', 'debug']
 
     - name: Warn for Filebeat deployment failures
       ansible.builtin.debug:
         msg: "WARNING: Filebeat deployment had failures on {{ inventory_hostname }} - check task output above"
       when:
-        - log_server_type != 'none'
-        - log_forwarder == 'filebeat'
         - os_prep_log_level in ['warn', 'info', 'debug']
         - (
             prereq_install_debian is defined and prereq_install_debian.failed
@@ -309,7 +258,8 @@
             or fb_repo_debian is defined and fb_repo_debian.failed
             or fb_gpg_rhel is defined and fb_gpg_rhel.failed
             or fb_repo_rhel is defined and fb_repo_rhel.failed
-            or fb_install is defined and fb_install.failed
+            or (fb_install_debian is defined and fb_install_debian.failed)
+            or (fb_install_rhel is defined and fb_install_rhel.failed)
             or fb_dirs is defined and fb_dirs.failed
             or fb_conf_rendered is defined and fb_conf_rendered.failed
             or fb_service is defined and fb_service.failed

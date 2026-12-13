@@ -1,22 +1,14 @@
 # Cloud-Native Stack Guide
 
-Step-by-step guide for Cloud-Native Stack deployment, management, maintenance and troubleshooting.
+Step-by-step guide for Cloud-Native Stack deployment, management, maintenance, and troubleshooting.
 
-## Structure
+## Prerequisites
 
-- `docs/deployment/` — Deployment procedures
-- `docs/management/` — Day-2 operations
-- `docs/maintenance/` — Upgrades, patches, backups
-- `docs/troubleshooting/` — Common issues and fixes
-- `docs/deployment/operation-server.md` — Operation server requirements and setup
-- `docs/deployment/registry-manager.md` — Registry manager (Nexus + Harbor) deployment via Docker Compose
-- `ops/ansible/` — Ansible playbooks (os-prep.yml, deploy-registry.yml)
-- `ops/bootstrap-op-server.sh` — Operation server bootstrap shell script (runs before Ansible exists)
-- `ops/ansible/registry/nexus/docker-compose.yml` — Advanced Docker Compose for Nexus
-- `ops/ansible/registry/harbor/docker-compose.yml` — Advanced Docker Compose for Harbor
-- `lib/ansible/logging.yml` — Shared Ansible logging/vars configuration
-- `lib/ansible/task-wrapper.yml` — Shared Ansible task wrapper for consistent error handling
-- `lib/sh/logging.sh` — Shared shell logging/error-handling library
+- Operation server: Ubuntu 22.04/24.04 or RHEL 8/9 / Rocky / Alma / Oracle Linux
+- Target nodes: same distro family as operation server
+- Network connectivity between operation server and all target nodes
+- Root/sudo access on all nodes
+- Internet access on operation server (for initial bootstrap); target nodes can be offline
 
 ## How to Use This Repository
 
@@ -31,204 +23,189 @@ cd CNP
 cd CNP
 ```
 
+Set repository root for subsequent commands:
+
+```bash
+export REPO_ROOT=$(pwd)
+```
+
 ### Step 0: Prepare the Operation Server
 
-The operation server is the control node that runs all Ansible playbooks. Provision a VM matching `docs/deployment/operation-server.md`, then:
+The operation server is the control node that runs all Ansible playbooks.
+
+Hardware minimum (per node role):
+
+| Role | vCPU | RAM | Disk |
+|------|------|-----|------|
+| Operation server | 2 | 4 GB | 100 GB |
+| K8s control plane | 2 | 4 GB | 100 GB |
+| K8s worker | 2 | 4 GB | 100 GB |
+| Registry | 4 | 8 GB | 200 GB |
+| Ceph | 4 | 8 GB | 500 GB per OSD device |
+| Load balancer | 2 | 2 GB | 50 GB |
+
+Provision a VM matching `docs/deployment/operation-server.md`, then:
 
 ```bash
 # SSH into the VM as root or an admin user with sudo
 
 # Run the bootstrap shell script (installs Python, Ansible, creates 'ops' user, sets up vault)
-sudo bash ops/bootstrap-op-server.sh
+sudo -S -p '' bash ops/bootstrap-op-server.sh
 
 # Replace the generated vault password with your own
 echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
 chmod 600 /workspace/.vault_pass
 chown ops:ops /workspace/.vault_pass
 
-# Distribute the ops SSH public key to all target nodes
-sudo -u ops cat /home/ops/.ssh/id_ed25519.pub
-# Add this key to ~/.ssh/authorized_keys on every target node
-```
+# Configure target nodes to use Squid proxy (port 3128)
+export http_proxy=http://$(hostname -I | awk '{print $1}'):3128
+export https_proxy=http://$(hostname -I | awk '{print $1}'):3128
 
-### Step 1: Prepare Operating System on All Nodes
+# Distribute ops SSH public key to all target nodes:
+sudo -S -p '' -u ops cat /home/ops/.ssh/id_ed25519.pub
+# Add this key to ~/.ssh/authorized_keys on each target node:
+#   ssh-copy-id -i /home/ops/.ssh/id_ed25519.pub user@<target-host>
 
-Run on every target node before any role is applied:
-
-```bash
-# Switch to ops user
-sudo -iu ops
-cd /workspace/ansible
-
-# Run OS preparation on all targets
-ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
-  --vault-password-file /workspace/.vault_pass
-```
-
-This sets chrony time reference, disables unnecessary services, disables SELinux (RHEL-based), turns off swap, installs base packages, sets kernel parameters, and hardens SSH.
-
-### Step 2: Deploy Registry Manager (Nexus + Harbor)
-
-Run on a separated server dedicated to hosting repository/registry managers:
-
-```bash
-# Add the registry server to inventory.yml under [registry] group, then:
-
-ansible-playbook -i inventory.yml ops/ansible/deploy-registry.yml \
-  --vault-password-file /workspace/.vault_pass \
-  -e "registry_server=registry.example.com"
-```
-
-After deployment:
-- Nexus UI: `http://<registry-ip>:8081` (admin/admin123 — change on first login)
-- Harbor UI: `https://<registry-ip>` (admin/Harbor12345 — change on first login)
-
-### Step 3: Deploy Cloud-Native Stack on Cluster
-
-Follow `docs/deployment/` for infrastructure provisioning, cluster bootstrap, and application deployment.
-
-## Documents
-
-| Document | Path | Contents |
-|---|---|---|
-| Operating System Preparation | This README (section 1) | chrony, SELinux, swap, packages, SSH hardening |
-| Operation Server | `docs/deployment/operation-server.md` | Hardware/software/network/security specs, bootstrap steps |
-| Registry Manager | `docs/deployment/registry-manager.md` | Nexus + Harbor via Docker Compose, hardware, network, backup |
-| Deployment | `docs/deployment/README.md` | Prerequisites, infrastructure, cluster bootstrap, apps |
-| Management | `docs/management/README.md` | Scaling, configuration, access control, incident response |
-| Maintenance | `docs/maintenance/README.md` | Upgrades, patches, backup/restore, certificate rotation |
-| Troubleshooting | `docs/troubleshooting/README.md` | Connectivity, scheduling, networking, observability |
-
-
-## 1. Operating System Preparation
-
-Run on every node before any role is applied. Playbook: `ops/ansible/os-prep.yml`.
-
-### What it does
-
-1. **Time reference** — installs and configures `chrony` with NTP pools (`os_prep_time_manage`).
-2. **Unnecessary services** — stops, disables, and masks `avahi-daemon`, `cups`, `bluetooth` (`os_prep_services_disable`).
-3. **SELinux** — sets `enforcing=0` on RHEL-family OS when `os_prep_selinux_disable: true`.
-4. **Swap** — disables and unmounts swap, comments out swap lines in `/etc/fstab` (`os_prep_swap_off`).
-5. **Base packages** — `vim`, `curl`, `wget`, `git`, `tmux`, `htop`, `net-tools`, `iproute`, `bash-completion` (`os_prep_base_packages`).
-6. **Kernel parameters** — `ip_forward`, bridge-nf-call-iptables/ip6tables, `vm.swappiness=10` (`os_prep_sysctl`).
-7. **SSH hardening** — disables root login and password auth (`os_prep_ssh_harden`).
-
-### All settings are variables
-
-See `ops/ansible/vars/main.yml`. Override per host/group via inventory or `-e`.
-
-### Run
-
-```bash
+# Switch to ops user and run OS preparation:
+sudo -S -p '' -iu ops
+cd $REPO_ROOT/ops/ansible
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
 ```
 
-### Credentials (secure)
+### Create inventory.yml
 
-All credentials live in `ops/ansible/group_vars/all/vault.yml`, encrypted with **ansible-vault**. Never commit plaintext secrets.
+Before running any playbook, create `inventory.yml` at repo root with your target hosts:
 
-```bash
-# Create/edit vault
-ansible-vault create ops/ansible/group_vars/all/vault.yml --vault-password-file /workspace/.vault_pass
-
-# View vault
-ansible-vault view ops/ansible/group_vars/all/vault.yml --vault-password-file /workspace/.vault_pass
+```yaml
+all:
+  children:
+    control_plane:
+      hosts:
+        cp-01:
+          ansible_host: 10.0.0.10
+    workers:
+      hosts:
+        worker-01:
+          ansible_host: 10.0.0.20
+        worker-02:
+          ansible_host: 10.0.0.21
+    registry:
+      hosts:
+        registry-server:
+          ansible_host: 10.0.0.30
+    load_balancer:
+      hosts:
+        lb-01:
+          ansible_host: 10.0.0.70
+        lb-02:
+          ansible_host: 10.0.0.71
 ```
 
-Store the vault password file (`/workspace/.vault_pass`) with `chmod 600` and never commit it.
+See `docs/deployment/inventory.md` for full variable reference per group.
 
-## Operation server
+### Bootstrap secrets vault
 
-- Installed: Ansible 2.19.15
-- Playbooks stored: `/workspace/project/github/public-repository/CNP/ops/ansible/`
-- Inventory: `inventory.yml` (control_plane = ops-server/local, workers = empty target list)
-- SSH key already configured for `git@github.com`
+```bash
+cd $REPO_ROOT/ops/ansible
+ansible-vault create group_vars/all/vault.yml --vault-password-file /workspace/.vault_pass
+```
 
-## Roadmap
+Add at minimum:
 
-- [x] Repository setup (SSH, description, topics)
-- [x] Generic OS preparation playbook + vaulted credentials
-- [ ] Deployment docs (prerequisites, bootstrap, apps)
-- [ ] Management docs (scaling, config, access control)
-- [ ] Maintenance docs (upgrades, patches, backups)
-- [ ] Troubleshooting docs (connectivity, scheduling, networking, observability)
+```yaml
+log_elk_password: <your-elk-password>
+lb_keepalived_auth_pass: <your-keepalived-auth>
+```
 
----
+Never commit `vault.yml` or `/workspace/.vault_pass`.
 
-## Mandatory Logging & Error/Warning Handling
+### Step 1: Deploy Registry Manager (Nexus + Harbor)
 
-All playbooks, scripts, and tools in this repository **must** follow the unified logging and error/warning handling framework. This is a non-negotiable rule that applies to:
+```bash
+ansible-playbook -i inventory.yml ops/ansible/deploy-registry.yml --vault-password-file /workspace/.vault_pass
+```
 
-- Ansible playbooks (`ops/ansible/*.yml`)
-- Shell scripts (`ops/*.sh`, `ops/ansible/*.sh`)
-- Any future automation components
+### Step 2: Bootstrap Kubernetes Control Plane
 
-### Framework Overview
+```bash
+ansible-playbook -i inventory.yml ops/ansible/bootstrap-cluster.yml --vault-password-file /workspace/.vault_pass
+```
 
-| Component | Library | Purpose |
-|---|---|---|
-| Ansible vars | `lib/ansible/logging.yml` | `ansible_log_level`, `ansible_fail_fast`, `ansible_ignore_errors_default` |
-| Ansible tasks | `lib/ansible/task-wrapper.yml` | Reusable task wrapper with register/failed_when/debug/fail pattern |
-| Shell scripts | `lib/sh/logging.sh` | `log_info/warn/error/debug`, `log_step`, `run_cmd`/`run_cmd_ignore`, ERR/EXIT traps |
+### Step 3: Join Worker Nodes
 
-### Mandatory Rules
+```bash
+ansible-playbook -i inventory.yml ops/ansible/join-node.yml --vault-password-file /workspace/.vault_pass
+```
 
-#### For Ansible Playbooks
+### Step 4: Deploy Ceph Storage
 
-1. **Include logging vars** in every playbook:
-   ```yaml
-   vars_files:
-     - ../../lib/ansible/logging.yml
-   ```
+```bash
+ansible-playbook -i inventory.yml ops/ansible/deploy-ceph.yml --vault-password-file /workspace/.vault_pass
+```
 
-2. **Every task must**:
-   - Register its result: `register: <var>`
-   - Set `failed_when: false` (failures handled explicitly)
-   - Set `changed_when: <var>.changed`
-   - Have a debug log task when log_level allows:
-     ```yaml
-     - name: "LOG: <task name>"
-       ansible.builtin.debug:
-         msg: "<task name>: {{ 'changed' if <var>.changed else 'ok' }}{{ ' - FAILED' if <var>.failed else '' }}"
-       when: ansible_log_level in ['info', 'debug']
-     ```
+### Step 5: Deploy Load Balancer
 
-3. **Fail fast behavior** controlled by `ansible_fail_fast` var (default: `false`)
+```bash
+ansible-playbook -i inventory.yml ops/ansible/deploy-lb.yml --vault-password-file /workspace/.vault_pass
+```
 
-4. **Pre/post tasks** for playbook start/completion logging
+### Step 6: (Optional) Deploy Centralized Logging with Filebeat
 
-5. **Use `lib/ansible/task-wrapper.yml`** for consistent task execution pattern
+Filebeat ships host + container logs to a central aggregator. Enable only when using ELK / Seq / Splunk as your log server; skip if using Loki/Promtail or if logging is opt-in (`log_server_type: "none"`).
 
-#### For Shell Scripts
+```bash
+ansible-playbook -i inventory.yml ops/ansible/deploy-filebeat.yml --vault-password-file /workspace/.vault_pass
+```
 
-1. **Source shared library** before any logic:
-   ```bash
-   source "$(dirname "${BASH_SOURCE[0]}")/../lib/sh/logging.sh"
-   ```
+### Step 7: Verify Deployment
 
-2. **Set `__TOTAL_STEPS`** for progress tracking
+```bash
+kubectl get nodes -o wide
+kubectl get pods -A
+ceph -s
+curl -k https://${REGISTRY_HOST:-registry.example.com}
+curl -k https://${NEXUS_HOST:-nexus.example.com}
+```
 
-3. **Wrap every command** with `run_cmd` (fails on error) or `run_cmd_ignore` (continues on error)
+## Configuration Reference
 
-4. **All output through logging functions**:
-   - `log_info` — normal operations
-   - `log_warn` — non-fatal issues (increments warning counter)
-   - `log_error` — fatal errors (increments error counter, triggers exit)
-   - `log_debug` — verbose output (when `DEBUG=true`)
-   - `log_step`/`log_substep` — progress tracking
+All variables are defined in `ops/ansible/vars/main.yml` and can be overridden via `-e` or inventory.
 
-5. **ERR trap** catches failures with line number and stack trace
+### Key Variable Categories
 
-6. **EXIT trap** prints summary: duration, steps completed, warnings, errors
+| Category | Variables |
+|---|---|
+| Time/chrony | `os_prep_time_manage`, `os_prep_time_servers` |
+| Services | `os_prep_services_disable` |
+| SELinux | `os_prep_selinux_disable` |
+| Swap | `os_prep_swap_off`, `os_prep_swap_mounts` |
+| Packages | `os_prep_base_packages` |
+| Sysctl | `os_prep_sysctl` |
+| SSH | `os_prep_ssh_harden`, `os_prep_ssh_root_login`, `os_prep_ssh_password_auth` |
+| Logging | `os_prep_log_level`, `os_prep_fail_fast`, `log_server_type`, `log_forwarder` |
+| Load Balancer | `lb_version`, `lb_vip`, `lb_vrrp_interface`, backend hosts/ports |
+| Registry | `registry_data_root`, `nexus_version`, `harbor_version` |
+| Ceph | `ceph_version`, `ceph_role`, `ceph_osd_devices` |
+| Filebeat | `fb_conf_dir`, `fb_log_dir`, `fb_config_overwrite` |
+| Overwrite prompts | `fb_config_overwrite`, `lb_config_overwrite`, `registry_config_overwrite`, `os_prep_config_overwrite` |
+
+### Mandatory Logging / Error Handling
+
+All playbooks follow a unified framework (`lib/ansible/logging.yml`, `lib/ansible/task-wrapper.yml`, `lib/sh/logging.sh`):
+
+1. **Every task registers its result**
+2. **Every task sets `failed_when: false`** (failures handled explicitly)
+3. **Every task has a debug log** for its result when log level allows
+4. **Fail fast** controlled by `os_prep_fail_fast` var
+5. **Config overwrite prompts** — playbooks check existing configs and ask before overwriting (`*_config_overwrite` vars default to `prompt`)
 
 ### Log Levels
 
 | Level | Description |
-|---|---|
+|-------|-------------|
 | `debug` | Verbose, includes task details and stack traces |
 | `info` | Normal operations (default) |
-| `warn` | Only warnings and errors |
+| `warning` | Only warnings and errors |
 | `error` | Only errors |
 
 ### Running with Debug
@@ -243,12 +220,67 @@ ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
 DEBUG=true ops/bootstrap-op-server.sh
 ```
 
-### Update Rule
+## Offline / Air-Gapped Environments
 
-**This section must be updated after any changes to the project** that affect:
-- Logging/error-handling framework
-- New playbooks/scripts added
-- Library functions modified
-- New mandatory rules introduced
+This stack is designed for offline deployment. The operation server runs a Squid caching proxy (port 3128) configured by `bootstrap-op-server.sh`. All target nodes should use this proxy for package/container downloads.
 
-Last updated: $(date +%Y-%m-%d)
+```bash
+export http_proxy=http://<ops-server-ip>:3128
+export https_proxy=http://<ops-server-ip>:3128
+```
+
+## Credentials & Security
+
+- All secrets stored in `group_vars/all/vault.yml` encrypted via `ansible-vault`
+- Vault password file at `/workspace/.vault_pass` (chmod 600, never committed)
+- SSH keys for ops user distributed to target nodes
+
+## Documentation
+
+| Doc | Description |
+|---|---|
+| `docs/deployment/operation-server.md` | Operation server requirements, bootstrap |
+| `docs/deployment/registry-manager.md` | Nexus + Harbor deployment, backup/restore |
+| `docs/deployment/logging.md` | Centralized logging (ELK/Seq/Splunk/Fluentd) |
+| `docs/deployment/load-balancer.md` | Nginx + Keepalived + HAProxy setup |
+| `docs/management/README.md` | Day-2 operations (scaling, updates, certificates) |
+| `docs/maintenance/README.md` | Upgrades, patches, backups, DR |
+| `docs/troubleshooting/README.md` | Common issues and fixes |
+
+## Quick Reference Commands
+
+```bash
+# OS prep
+ansible-playbook -i inventory.yml ops/ansible/os-prep.yml --vault-password-file /workspace/.vault_pass
+
+# Registry
+ansible-playbook -i inventory.yml ops/ansible/deploy-registry.yml --vault-password-file /workspace/.vault_pass
+
+# K8s control plane
+ansible-playbook -i inventory.yml ops/ansible/bootstrap-cluster.yml --vault-password-file /workspace/.vault_pass
+
+# Worker nodes
+ansible-playbook -i inventory.yml ops/ansible/join-node.yml --vault-password-file /workspace/.vault_pass
+
+# Ceph
+ansible-playbook -i inventory.yml ops/ansible/deploy-ceph.yml --vault-password-file /workspace/.vault_pass
+
+# Load balancer
+ansible-playbook -i inventory.yml ops/ansible/deploy-lb.yml --vault-password-file /workspace/.vault_pass
+
+# Filebeat (optional logging)
+ansible-playbook -i inventory.yml ops/ansible/deploy-filebeat.yml --vault-password-file /workspace/.vault_pass
+```
+
+## Prerequisites
+
+- Operation server: Ubuntu 22.04/24.04 or RHEL 8/9 / Rocky / Alma / Oracle Linux
+- Target nodes: same distro family as operation server
+- Network connectivity between operation server and all target nodes
+- Root/sudo access on all nodes
+- Internet access on operation server (for initial bootstrap); target nodes can be offline
+
+## Support
+
+See `docs/troubleshooting/README.md` for common issues. Open an issue on GitHub for bugs or feature requests.
+Last updated: 2025-12-11

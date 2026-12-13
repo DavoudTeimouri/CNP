@@ -152,6 +152,7 @@ check_command() {
 if [[ -f /etc/os-release ]]; then
   . /etc/os-release
   OS_ID="$ID"
+  OS_PRETTY="${PRETTY_NAME:-${NAME} ${VERSION_ID}}"
 else
   log_error "Cannot detect OS. /etc/os-release missing."
   exit 1
@@ -222,21 +223,38 @@ log_raw "$(sudo -u ops cat "${OPS_SSH_DIR}/id_ed25519.pub")"
 
 log_step "Creating vault password file"
 VAULT_PASS_FILE=/workspace/.vault_pass
-if [[ ! -f "${VAULT_PASS_FILE}" ]]; then
+if [[ -f "${VAULT_PASS_FILE}" ]]; then
+  read -r -p "Vault password file already exists at ${VAULT_PASS_FILE}. Overwrite? (yes/no): " OVERWRITE_VAULT
+  OVERWRITE_VAULT="${OVERWRITE_VAULT:-no}"
+  if [[ "${OVERWRITE_VAULT,,}" != "yes" ]]; then
+    log_info "Vault password file kept: ${VAULT_PASS_FILE}"
+  else
+    run_cmd "Generating random vault password" bash -c "openssl rand -base64 32 > '${VAULT_PASS_FILE}'"
+    log_warn "Generated random vault password at ${VAULT_PASS_FILE} — REPLACE with your actual vault password"
+  fi
+else
   run_cmd "Generating random vault password" bash -c "openssl rand -base64 32 > '${VAULT_PASS_FILE}'"
   log_warn "Generated random vault password at ${VAULT_PASS_FILE} — REPLACE with your actual vault password"
-else
-  log_info "Vault password file already exists"
 fi
 chown ops:ops "$VAULT_PASS_FILE"
 chmod 600 "$VAULT_PASS_FILE"
 
 # 10. Harden SSH
 SSHD_CONFIG=/etc/ssh/sshd_config
-cp "$SSHD_CONFIG" "$SSHD_CONFIG.bak.$(date +%s)"
-sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/' "$SSHD_CONFIG"
-sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' "$SSHD_CONFIG"
-systemctl reload sshd || systemctl reload ssh
+OVERWRITE_SSH="yes"
+if [[ -f "$SSHD_CONFIG" ]]; then
+  cp "$SSHD_CONFIG" "$SSHD_CONFIG.bak.$(date +%s)"
+  read -r -p "SSH config already exists at ${SSHD_CONFIG}. Overwrite with hardened settings? (yes/no): " OVERWRITE_SSH
+  OVERWRITE_SSH="${OVERWRITE_SSH:-yes}"
+fi
+if [[ "${OVERWRITE_SSH,,}" == "yes" ]]; then
+  sed -i 's/^#?PermitRootLogin.*/PermitRootLogin no/' "$SSHD_CONFIG"
+  sed -i 's/^#?PasswordAuthentication.*/PasswordAuthentication no/' "$SSHD_CONFIG"
+  systemctl reload sshd || systemctl reload ssh
+  log_success "SSH config hardened at ${SSHD_CONFIG}"
+else
+  log_info "SSH config left unchanged at ${SSHD_CONFIG}"
+fi
 
 # 11. Clone this repo (if not already present)
 REPO_DIR=/workspace/ansible
@@ -249,7 +267,12 @@ fi
 
 # 12. Configure Squid caching proxy for offline-ready package/registry mirroring
 SQUID_CONF=/etc/squid/squid.conf
+OVERWRITE_SQUID="yes"
 if [[ -f "$SQUID_CONF" ]]; then
+  read -r -p "Squid config already exists at ${SQUID_CONF}. Overwrite? (yes/no): " OVERWRITE_SQUID
+  OVERWRITE_SQUID="${OVERWRITE_SQUID:-yes}"
+fi
+if [[ "${OVERWRITE_SQUID,,}" == "yes" ]]; then
   cp "$SQUID_CONF" "${SQUID_CONF}.bak.$(date +%s)"
   # Get ops server IP for explicit ACL
   OP_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')
@@ -278,8 +301,6 @@ http_access deny all
 SQUIDEOF
   run_cmd "Enabling Squid service" systemctl enable squid
   run_cmd "Starting Squid service" systemctl restart squid
-else
-  log_warn "Squid config not found at ${SQUID_CONF}"
 fi
 
 # 13. Verify all required tools are available

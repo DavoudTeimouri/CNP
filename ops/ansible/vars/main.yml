@@ -58,6 +58,7 @@ os_prep_ssh_password_auth: "no"
 os_prep_log_level: "info"          # debug, info, warn, error
 os_prep_fail_fast: false           # if true, stop on first task failure
 os_prep_ignore_errors_default: false
+os_prep_config_overwrite: "{{ os_prep_config_overwrite | default('prompt') }}"
 
 # Load balancer configuration
 lb_version: "1.27.0"
@@ -68,6 +69,20 @@ lb_vrrp_interface: "eth0"
 lb_vrrp_router_id: 55
 lb_vrrp_advert_int: 1
 lb_keepalived_auth_pass: "LB_SECRET"
+
+# OS Update configuration
+os_prep_update_os: false          # if true, run package updates
+os_prep_update_kernel: false      # if true, update kernel (requires reboot)
+os_prep_update_reboot: false      # if true, reboot after kernel updates
+os_prep_update_exclude: []        # packages to exclude from update
+
+# Role-based customization (new host / new role onboarding)
+os_prep_role: ""                  # control_plane|worker|registry|load_balancer|ceph|monitoring
+os_prep_new_host_setup: false     # if true, run role-specific setup
+os_prep_new_host_role: "{{ os_prep_role }}"
+os_prep_role_packages: {}         # { role_name: [package1, package2] }
+os_prep_role_services_enable: {}  # { role_name: [svc1, svc2] }
+os_prep_role_sysctl: {}           # { role_name: {key: value} }
 
 # Backend targets
 lb_k8s_api_host: "cp-01"
@@ -103,7 +118,7 @@ ceph_cephfs_pool: "cephfs_data"
 # Log Server Configuration — Centralized log aggregation
 # -------------------------------------------------------
 # Supported log_server_type: elk, seq, splunk, fluentd, none
-log_server_type: "elk"
+log_server_type: "none"
 log_forwarder: "filebeat"
 log_forwarder_version: "8.x"
 

@@ -10,6 +10,10 @@
   vars:
     os_prep_log_level: "info"
     os_prep_fail_fast: false
+    os_prep_update_os: false          # if true, run package updates
+    os_prep_update_kernel: false      # if true, update kernel (requires reboot)
+    os_prep_update_reboot: false      # if true, reboot after kernel updates
+    os_prep_update_exclude: []        # packages to exclude from update
 
   pre_tasks:
     - name: LOG - Playbook start
@@ -23,6 +27,73 @@
       ansible.builtin.set_fact:
         os_prep_is_rhel: "{{ ansible_os_family == 'RedHat' }}"
         os_prep_is_debian: "{{ ansible_os_family == 'Debian' }}"
+
+    - name: OS Update - update package cache and upgrade packages
+      ansible.builtin.package:
+        name: "*"
+        state: latest
+        update_cache: yes
+      when: os_prep_update_os | bool
+      register: os_update_result
+      failed_when: false
+      changed_when: os_update_result.changed
+
+    - name: LOG - OS package update result
+      ansible.builtin.debug:
+        msg: "OS package update: {{ 'changed' if os_update_result.changed else 'ok' }}'{ ' - FAILED' if os_update_result.failed else '' }}"
+      when:
+        - os_prep_update_os | bool
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: OS Update - kernel update (RHEL-family)
+      ansible.builtin.package:
+        name: kernel
+        state: latest
+      when:
+        - os_prep_update_kernel | bool
+        - ansible_os_family == 'RedHat'
+      register: kernel_update_rhel
+      failed_when: false
+      changed_when: kernel_update_rhel.changed
+
+    - name: OS Update - kernel update (Debian-family)
+      ansible.builtin.package:
+        name: linux-generic
+        state: latest
+      when:
+        - os_prep_update_kernel | bool
+        - ansible_os_family == 'Debian'
+      register: kernel_update_debian
+      failed_when: false
+      changed_when: kernel_update_debian.changed
+
+    - name: LOG - Kernel update result
+      ansible.builtin.debug:
+        msg: "Kernel update: {{ 'changed' if (kernel_update_rhel is defined and kernel_update_rhel.changed) or (kernel_update_debian is defined and kernel_update_debian.changed) else 'ok' }}{ ' - FAILED' if (kernel_update_rhel is defined and kernel_update_rhel.failed) or (kernel_update_debian is defined and kernel_update_debian.failed) else '' }}"
+      when:
+        - os_prep_update_kernel | bool
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: OS Update - reboot if kernel updated
+      ansible.builtin.reboot:
+        msg: "Rebooting after kernel update"
+        connect_timeout: 5
+        reboot_timeout: 300
+        pre_reboot_delay: 0
+        post_reboot_delay: 30
+        test_command: whoami
+      when:
+        - os_prep_update_reboot | bool
+        - (kernel_update_rhel is defined and kernel_update_rhel.changed) or (kernel_update_debian is defined and kernel_update_debian.changed)
+      register: reboot_result
+      failed_when: false
+
+    - name: LOG - Reboot result
+      ansible.builtin.debug:
+        msg: "Reboot: {{ 'completed' if reboot_result.changed else 'not needed' }}{ ' - FAILED' if reboot_result.failed else '' }}"
+      when:
+        - os_prep_update_reboot | bool
+        - os_prep_log_level in ['info', 'debug']
 
     - name: Install base packages
       ansible.builtin.package:
@@ -45,6 +116,81 @@
         - base_packages_result.failed
         - os_prep_fail_fast | bool
 
+    - name: Role-based packages - install role-specific packages
+      ansible.builtin.package:
+        name: "{{ os_prep_role_packages[role_name] | default([]) }}"
+        state: present
+      when:
+        - os_prep_role_packages is defined
+        - role_name is defined
+        - os_prep_role_packages[role_name] is defined
+        - os_prep_role_packages[role_name] | length > 0
+      register: role_packages_result
+      failed_when: false
+      changed_when: role_packages_result.changed
+
+    - name: LOG - Role packages result
+      ansible.builtin.debug:
+        msg: "Role packages ({{ role_name }}): {{ 'changed' if role_packages_result.changed else 'ok' }}{ ' - FAILED' if role_packages_result.failed else '' }}"
+      when:
+        - os_prep_role_packages is defined
+        - role_name is defined
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: Role-based services - enable role-specific services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop: "{{ os_prep_role_services_enable[role_name] | default([]) }}"
+      when:
+        - os_prep_role_services_enable is defined
+        - role_name is defined
+        - os_prep_role_services_enable[role_name] is defined
+        - os_prep_role_services_enable[role_name] | length > 0
+      register: role_services_result
+      failed_when: false
+      changed_when: role_services_result.changed
+
+    - name: LOG - Role services result
+      ansible.builtin.debug:
+        msg: "Role services ({{ role_name }}): {{ role_services_result.results | selectattr('changed') | list | length }} changed, {{ role_services_result.results | selectattr('failed') | list | length }} failed"
+      when:
+        - os_prep_role_services_enable is defined
+        - role_name is defined
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: Role-based sysctl - apply role-specific kernel parameters
+      ansible.builtin.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        sysctl_set: yes
+        state: present
+        reload: yes
+      loop: "{{ os_prep_role_sysctl[role_name] | default({}) | dict2items }}"
+      when:
+        - os_prep_role_sysctl is defined
+        - role_name is defined
+        - os_prep_role_sysctl[role_name] is defined
+        - os_prep_role_sysctl[role_name] | length > 0
+      register: role_sysctl_result
+      failed_when: false
+      changed_when: role_sysctl_result.changed
+
+    - name: LOG - Role sysctl result
+      ansible.builtin.debug:
+        msg: "Role sysctl ({{ role_name }}): {{ role_sysctl_result.results | selectattr('changed') | list | length }} changed, {{ role_sysctl_result.results | selectattr('failed') | list | length }} failed"
+      when:
+        - os_prep_role_sysctl is defined
+        - role_name is defined
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: New host onboarding - run role-specific setup
+      ansible.builtin.include_tasks: new-host-setup.yml
+      when:
+        - os_prep_new_host_setup | bool
+        - os_prep_new_host_role != ""
+
     - name: Time reference - install chrony
       ansible.builtin.package:
         name: "{{ os_prep_time_svc }}"
@@ -52,6 +198,37 @@
       when: os_prep_time_manage | bool
       register: chrony_install
       failed_when: false
+
+    - name: Check if chrony config already exists
+      ansible.builtin.stat:
+        path: /etc/chrony.conf
+      register: chrony_conf_exists
+      when: os_prep_time_manage | bool
+
+    - name: Set chrony config overwrite decision
+      ansible.builtin.set_fact:
+        chrony_conf_overwrite: "{{ os_prep_config_overwrite }}"
+      when:
+        - os_prep_time_manage | bool
+        - os_prep_config_overwrite in ['yes', 'no']
+
+    - name: Prompt user to confirm chrony config overwrite
+      ansible.builtin.pause:
+        prompt: "chrony.conf already exists at /etc/chrony.conf. Overwrite? (yes/no): "
+      register: chrony_conf_prompt
+      when:
+        - os_prep_time_manage | bool
+        - chrony_conf_exists.stat.exists == true
+        - os_prep_config_overwrite == 'prompt'
+
+    - name: Set chrony config overwrite from prompt
+      ansible.builtin.set_fact:
+        chrony_conf_overwrite: "{{ chrony_conf_prompt.user_input | default('no') | lower }}"
+      when:
+        - os_prep_time_manage | bool
+        - chrony_conf_exists.stat.exists == true
+        - os_prep_config_overwrite == 'prompt'
+        - chrony_conf_prompt is defined
 
     - name: Time reference - configure chrony servers
       ansible.builtin.template:
@@ -61,7 +238,9 @@
         group: root
         mode: "0644"
         backup: yes
-      when: os_prep_time_manage | bool
+      when:
+        - os_prep_time_manage | bool
+        - chrony_conf_overwrite == 'yes'
       register: chrony_config
       failed_when: false
       notify: Restart time service
@@ -150,13 +329,41 @@
       register: swap_unmount_result
       failed_when: false
 
+    - name: Check if fstab already has swap line commented
+      ansible.builtin.stat:
+        path: /etc/fstab
+      register: fstab_conf_exists
+
+    - name: Set fstab overwrite decision
+      ansible.builtin.set_fact:
+        fstab_conf_overwrite: "{{ os_prep_config_overwrite }}"
+      when: os_prep_config_overwrite in ['yes', 'no']
+
+    - name: Prompt user to confirm fstab swap edit overwrite
+      ansible.builtin.pause:
+        prompt: "/etc/fstab will be modified to comment out swap lines. Proceed? (yes/no): "
+      register: fstab_conf_prompt
+      when:
+        - fstab_conf_exists.stat.exists == true
+        - os_prep_config_overwrite == 'prompt'
+
+    - name: Set fstab overwrite from prompt
+      ansible.builtin.set_fact:
+        fstab_conf_overwrite: "{{ fstab_conf_prompt.user_input | default('no') | lower }}"
+      when:
+        - fstab_conf_exists.stat.exists == true
+        - os_prep_config_overwrite == 'prompt'
+        - fstab_conf_prompt is defined
+
     - name: Disable swap - comment out swap in fstab
       ansible.builtin.lineinfile:
         path: /etc/fstab
         regexp: '^[^#].*swap'
         line: '# disabled by os-prep: swap line commented out'
         state: absent
-      when: os_prep_swap_off | bool
+      when:
+        - os_prep_swap_off | bool
+        - fstab_conf_overwrite == 'yes'
       register: fstab_result
       failed_when: false
       changed_when: fstab_result.changed
@@ -245,13 +452,41 @@
         msg: "Sysctl: {{ sysctl_result.results | selectattr('changed') | list | length }} changed, {{ sysctl_result.results | selectattr('failed') | list | length }} failed"
       when: os_prep_sysctl | length > 0 and os_prep_log_level in ['info', 'debug']
 
+    - name: Check if sshd_config already exists
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config
+      register: sshd_conf_exists
+
+    - name: Set sshd_config overwrite decision
+      ansible.builtin.set_fact:
+        sshd_conf_overwrite: "{{ os_prep_config_overwrite }}"
+      when: os_prep_config_overwrite in ['yes', 'no']
+
+    - name: Prompt user to confirm sshd_config overwrite
+      ansible.builtin.pause:
+        prompt: "/etc/ssh/sshd_config will be hardened (root login/password auth). Proceed? (yes/no): "
+      register: sshd_conf_prompt
+      when:
+        - sshd_conf_exists.stat.exists == true
+        - os_prep_config_overwrite == 'prompt'
+
+    - name: Set sshd_config overwrite from prompt
+      ansible.builtin.set_fact:
+        sshd_conf_overwrite: "{{ sshd_conf_prompt.user_input | default('no') | lower }}"
+      when:
+        - sshd_conf_exists.stat.exists == true
+        - os_prep_config_overwrite == 'prompt'
+        - sshd_conf_prompt is defined
+
     - name: Configure SSH - disable root login
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
         regexp: '^#?PermitRootLogin'
         line: 'PermitRootLogin {{ os_prep_ssh_root_login }}'
         backup: yes
-      when: os_prep_ssh_harden | bool
+      when:
+        - os_prep_ssh_harden | bool
+        - sshd_conf_overwrite == 'yes'
       register: ssh_root_login_result
       failed_when: false
       notify: Restart SSH
@@ -262,7 +497,9 @@
         regexp: '^#?PasswordAuthentication'
         line: 'PasswordAuthentication {{ os_prep_ssh_password_auth }}'
         backup: yes
-      when: os_prep_ssh_harden | bool
+      when:
+        - os_prep_ssh_harden | bool
+        - sshd_conf_overwrite == 'yes'
       register: ssh_password_auth_result
       failed_when: false
       notify: Restart SSH
