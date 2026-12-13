@@ -295,6 +295,24 @@
       failed_when: false
       changed_when: container_conf_result.changed | default(false)
 
+    - name: Podman - enable and start service (for restart policies)
+      ansible.builtin.systemd:
+        name: podman
+        state: started
+        enabled: yes
+        daemon_reload: yes
+      when: container_runtime_effective == 'podman'
+      register: container_podman_svc
+      failed_when: false
+      changed_when: (container_podman_svc.changed | default(false))
+
+    - name: LOG - Podman service result
+      ansible.builtin.debug:
+        msg: "Podman service: {{ 'changed' if (container_podman_svc.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_podman_svc.failed | default(false)) else '' }} — note: rootless containers need user services; this enables system podman.socket/service where present."
+      when:
+        - container_runtime_effective == 'podman'
+        - os_prep_log_level in ['info', 'debug']
+
     - name: LOG - Podman containers.conf result
       ansible.builtin.debug:
         msg: "Podman containers.conf: {{ 'changed' if (container_conf_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_conf_result.failed | default(false)) else '' }} — verify: podman info (registries/network from containers.conf)"

@@ -29,7 +29,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 
 Control-node bootstrap, workspace, and OS preparation (vault optional). Start here — nothing else runs without it.
 
-- **Runs:** `ops/bootstrap-op-server.sh` (10 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` (common prep only) from the clone at `/workspace/ansible`.
+- **Runs:** `ops/bootstrap-op-server.sh` (11 steps as root via `sudo su -`), then `ops/ansible/os-prep.yml` (common prep only) from the clone at `/workspace/ansible`.
 - **Preflight first:** prints effective config and checks OS repo, PyPI, and GitHub (when clone needed) — stops before installing anything if any required repo is unreachable. Internal OS mirror via preset `PKG_SOURCE=internal INTERNAL_MIRROR_URL=...` only.
 - **Creates:** Ansible (pinned via pip, `--break-system-packages`), `/workspace/{ansible,playbooks,inventory,backups,scripts}`, root SSH key, SSH compatibility check (no edits), repo clone. Vault password file only if `USE_VAULT=yes`. Chrony keeps distro defaults — only NTP servers change.
 - **Safety:** every config write prompts or backs up first; re-runs skip existing clone/key and never clobber silently. Vault (if enabled) via hidden `read -rsp` prompt — never plain `echo` passwords. Ansible otherwise runs as root/sudoer (`become: yes`).

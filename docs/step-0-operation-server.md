@@ -136,7 +136,7 @@ cd $REPO_ROOT
 ansible-playbook -i inventory.yml ops/ansible/os-prep.yml  # add --vault-password-file only if vault enabled
 ```
 
-## What bootstrap does (10 steps)
+## What bootstrap does (11 steps)
 
 1. Detect OS (any Debian-family or RedHat-family `ID` in `/etc/os-release`)
 2. Show + check required repositories and configuration; stop if any unavailable (nothing installed)

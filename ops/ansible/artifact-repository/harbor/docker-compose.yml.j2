@@ -94,7 +94,7 @@ services:
       - ADMIRALSERVER_URL=
       - AUTH_MODE=database_auth
       - DATABASE_TYPE=PostgreSQL
-      - POSTGRESQL_HOST=postgresql
+      - POSTGRESQL_HOST=postgres
       - POSTGRESQL_PORT=5432
       - POSTGRESQL_USERNAME=postgres
       - POSTGRESQL_PASSWORD={{ harbor_db_password }}
@@ -111,13 +111,13 @@ services:
       - ADMIRAL_URL=
       - WITHNOTARY=false
       - WITHCHARTMUSEUM=false
-      - PROJECT_CREATION_RESTRICTON=everyone
+      - PROJECT_CREATION_RESTRICTON=everyone  # Harbor's own env spelling (sic)
       - AUTHMODE={{ harbor_auth_mode }}
       - LDAP_URL={{ harbor_ldap_url }}
       - LDAP_SEARCH_BASE={{ harbor_ldap_search_base }}
       - LDAP_SEARCH_USER={{ harbor_ldap_search_user }}
       - LDAP_FILTER={{ harbor_ldap_filter }}
-      - LDAP_TIMEOUT={{ harbor_ldap_timeout }}
+      - LDAP_TIMEOUT={{ harbor_ldap_timeout | default(5) }}
       - CSRF_KEY={{ harbor_csrf_key | default(harbor_db_password) }}
       - EMAIL_HOST={{ harbor_smtp_host }}
       - EMAIL_PORT={{ harbor_smtp_port }}

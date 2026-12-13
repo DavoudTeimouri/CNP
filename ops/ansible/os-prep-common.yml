@@ -28,19 +28,54 @@
         os_prep_is_rhel: "{{ ansible_os_family == 'RedHat' }}"
         os_prep_is_debian: "{{ ansible_os_family == 'Debian' }}"
 
-    - name: OS Update - update package cache and upgrade packages
+    - name: OS Update - update package cache and upgrade packages (no exclusions)
       ansible.builtin.package:
         name: "*"
         state: latest
         update_cache: yes
-      when: os_prep_update_os | bool
+      when:
+        - os_prep_update_os | bool
+        - (os_prep_update_exclude | default([]) | length) == 0
       register: os_update_result
+
+    - name: OS Update - gather installed packages for exclusion (Debian-family)
+      ansible.builtin.package_facts:
+      when:
+        - os_prep_update_os | bool
+        - ansible_os_family == 'Debian'
+        - (os_prep_update_exclude | default([]) | length) > 0
+      register: os_pkg_facts
+
+    - name: OS Update - upgrade installed-minus-excluded (Debian-family)
+      ansible.builtin.apt:
+        name: "{{ (ansible_facts.packages.keys() | list | difference(os_prep_update_exclude | default([]))) }}"
+        state: latest
+        update_cache: yes
+      when:
+        - os_prep_update_os | bool
+        - ansible_os_family == 'Debian'
+        - (os_prep_update_exclude | default([]) | length) > 0
+      register: os_update_result_debian
+      failed_when: false
+
+    - name: OS Update - upgrade with exclusions (RedHat-family)
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest
+        exclude: "{{ os_prep_update_exclude | default([]) }}"
+        update_cache: yes
+      when:
+        - os_prep_update_os | bool
+        - ansible_os_family == 'RedHat'
+        - (os_prep_update_exclude | default([]) | length) > 0
+      register: os_update_result_rhel
+      failed_when: false
       failed_when: false
       changed_when: (os_update_result.changed | default(false))
 
     - name: LOG - OS package update result
       ansible.builtin.debug:
-        msg: "OS package update: {{ 'changed' if (os_update_result.changed | default(false)) else 'ok' }}{{ ' - FAILED' if (os_update_result.failed | default(false)) else '' }}"
+        msg: "OS package update: {{ 'changed' if ((os_update_result.changed | default(false)) or (os_update_result_debian.changed | default(false)) or (os_update_result_rhel.changed | default(false))) else 'ok' }}{{ ' - FAILED' if ((os_update_result.failed | default(false)) or (os_update_result_debian.failed | default(false)) or (os_update_result_rhel.failed | default(false))) else '' }}"
       when:
         - os_prep_update_os | bool
         - os_prep_log_level in ['info', 'debug']
@@ -188,18 +223,6 @@
       register: chrony_conf_exists
       when: os_prep_time_manage | bool
 
-    - name: Time reference - backup distro chrony config before NTP edit
-      ansible.builtin.copy:
-        src: /etc/chrony.conf
-        dest: "/etc/chrony.conf.cnp.bak.{{ ansible_date_time.strftime('%Y%m%d%H%M%S') }}"
-        remote_src: yes
-        mode: "0644"
-      when:
-        - os_prep_time_manage | bool
-        - chrony_conf_exists.stat.exists | default(false)
-      register: chrony_backup_result
-      failed_when: false
-
     - name: Time reference - check for managed NTP block
       ansible.builtin.shell: grep -q "CNP NTP SERVERS" /etc/chrony.conf
       register: chrony_block_present
@@ -208,6 +231,19 @@
       when:
         - os_prep_time_manage | bool
         - chrony_conf_exists.stat.exists | default(false)
+
+    - name: Time reference - backup distro chrony config before NTP edit (first run only)
+      ansible.builtin.copy:
+        src: /etc/chrony.conf
+        dest: "/etc/chrony.conf.cnp.bak.{{ ansible_date_time.strftime('%Y%m%d%H%M%S') }}"
+        remote_src: yes
+        mode: "0644"
+      when:
+        - os_prep_time_manage | bool
+        - chrony_conf_exists.stat.exists | default(false)
+        - chrony_block_present.rc | default(1) != 0
+      register: chrony_backup_result
+      failed_when: false
 
     - name: Time reference - remove distro server/pool lines (first run only)
       ansible.builtin.lineinfile:
