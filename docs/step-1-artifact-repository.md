@@ -28,14 +28,14 @@ All customization variables are printed at play start. Override with `-e` or `op
 
 ```bash
 # (add --vault-password-file /workspace/.vault_pass only if vault enabled)
-ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml
+ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/os-prep-artifact-repository.yml
 ```
 
 Role wrapper imports `os-prep-common.yml` first, then container-runtime infrastructure (`os-prep-container-runtime.yml` — Docker|Podman, not a role), then artifact-repository-role extras (packages/services from `vars/main.yml`; sysctl from `ops/ansible/sysctl/artifact-repository.yml` — `artifact_sysctl`). Each future role gets its own `os-prep-<role>.yml` wrapper + `sysctl/<role>.yml`; common logic stays shared and applies **no** sysctl.
 
 Artifact-repository sysctl (trimmed to non-default values only): bridge/ip forwarding (`net.ipv4.ip_forward`, `bridge-nf-call-*`, default OFF) for container networking; ingress backlog/port-range for push/pull bursts; `vm.overcommit_memory=1`, `vm.swappiness=10` for DB/cache stability. `vm.max_map_count` applied only-if-low (floor 262144, never lowers higher defaults). Keys matching modern distro defaults (`somaxconn=4096`, `tcp_tw_reuse=2`, `fs.file-max`/`nr_open`, RAM-scaled `tcp_max_syn_backlog`) are intentionally omitted.
 
-Deploy playbook prints a disk **recommendation** (`artifact_min_free_gb`, default 100 GB — informational only, never blocks deploy), checks artifact ports free, and checks container runtime is present (does not install it ad hoc — prepare first with [Container Runtime Preparation](container-runtime.md): `os-prep-container-runtime.yml -e container_runtime=docker|podman` with your bridge/pool/mirrors/insecure registries).
+Deploy playbook prints a disk **recommendation** (`artifact_min_free_gb`, default 100 GB — informational only, never blocks deploy), checks artifact ports free, and checks container runtime is present (does not install it ad hoc — the prep wrapper above already installed it via `os-prep-container-runtime.yml`; standalone prep: [Container Runtime Preparation](container-runtime.md)).
 
 ## Resource recommendations
 <!-- Section: Resource recommendations -->
@@ -80,7 +80,6 @@ Container mounts (Harbor example — same pattern for Nexus/Squid):
 | `data/jobservice` (+ `data/`) | `/var/log/jobs/` | **rw** |
 | `logs/` | `/var/log/` (+ `/var/log/docker/`, `/var/log/nginx`) | **rw** |
 | `config/registry/`, `config/proxy/` | `/etc/registry/`, `/etc/nginx/` | ro |
-| `common/config/` (proxy) | `/etc/nginx/` | **rw** |
 | Nexus `data/` | `/nexus-data` | **rw** |
 | Nexus `logs/` | `/nexus-data/log` | **rw** |
 | Squid `squid-cache/`, `logs/` | cache dir / log files | **rw** (host paths in `squid.conf`) |

@@ -67,12 +67,24 @@ All commands run **from the Operation Server** (`/workspace/ansible`) as root or
 | Playbook | When to run | Command |
 |----------|-------------|---------|
 | `ops/bootstrap-op-server.sh` | Once, on fresh Operation Server VM (as root) | `sudo su - && bash ops/bootstrap-op-server.sh` |
-| `ops/ansible/os-prep-common.yml` | Step 0, Operation Server itself (common prep only) | `ansible-playbook -i inventory.yml ops/ansible/os-prep-common.yml` |
-| `ops/ansible/os-prep-container-runtime.yml` | Any container host, before Compose deploys (imports common first) | `ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker\|podman` |
+| `ops/ansible/os-prep-common.yml` | Step 0, Operation Server itself (common prep only) | `ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep-common.yml` |
+| `ops/ansible/os-prep-container-runtime.yml` | Any container host, before Compose deploys (**installs** Docker/Podman + Compose; runtime-only, no common import) | `ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker\|podman` |
 | `ops/ansible/os-prep-artifact-repository.yml` | Step 1 target host (common → runtime infra → artifact role) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/os-prep-artifact-repository.yml` |
 | `ops/ansible/deploy-artifact-repository.yml` | Step 1 deploy on prepared target (`-l <host>`; prompts manager+version) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml -e artifact_manager=harbor\|nexus\|squid\|skip` |
 
-Shared building blocks (not run directly): `ops/ansible/os-prep-common.yml` (imported by every wrapper), `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`).
+Shared building blocks (not run directly on targets): `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`). `os-prep-common.yml` runs directly only on the Operation Server (Step 0); on targets it is imported by wrappers.
+
+## Host preparation order
+
+Every host is prepared in the same dependency order — pick by **host type**, not by playbook name. All commands run from the Operation Server; always scope with `-l <host>|<group>`.
+
+| Host | Run in this order | Runtime installed? |
+|------|-------------------|--------------------|
+| **Operation Server** (Step 0, control node) | 1. `ops/bootstrap-op-server.sh` (as root, on the VM itself) → 2. `ops/ansible/os-prep-common.yml -l op-server` (common prep only) | **No** — by design. Bootstrap installs no Docker/Podman. |
+| **Artifact-repository target** (Step 1) | 1. `ops/ansible/os-prep-artifact-repository.yml -l <host>` (= common → runtime → role, one command) → 2. `ops/ansible/deploy-artifact-repository.yml -l <host>` (Harbor/Nexus/Squid/skip) | **Yes** — step 1 imports `os-prep-container-runtime.yml`, which installs Docker/Podman packages + Compose and renders daemon/registries config. |
+| **Any other container host** (future roles) | 1. `ops/ansible/os-prep-common.yml -l <host>` (common baseline) → 2. `ops/ansible/os-prep-container-runtime.yml -l <host> -e container_runtime=docker\|podman` (**installs** runtime) → 3. role wrapper / deploy playbook for that role | **Yes** — step 2 is the runtime install step. |
+
+Rule: **if a role needs containers, its wrapper must import `os-prep-container-runtime.yml` before the role's deploy playbook runs** (common → runtime → role → deploy). Deploy playbooks never install Docker/Podman ad hoc — they only check `docker/podman --version` and log the exact prep command if missing. Squid is the exception: it is an OS package, no runtime needed.
 
 ## Inventory and host roles
 <!-- Section: Inventory and host roles -->
