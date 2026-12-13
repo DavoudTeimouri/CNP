@@ -8,16 +8,16 @@ One guide for the whole project. Step 0: prepare the Operation Server.
 - Root access on operation server via `sudo su -` (no extra user created)
 - Reachable repositories on operation server — checked by bootstrap preflight before installing; Internet/default repos unless `PKG_SOURCE=internal` preset (see [Required repositories](#required-repositories-checked-before-anything-installs))
 
-## Requirements
+## Step 0: Prepare the Operation Server
+
+### Requirements
 
 | Item | Value |
 |------|-------|
 | OS | Latest supported Ubuntu, Oracle Linux, RHEL, Rocky Linux, AlmaLinux |
 | CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
 | Access | root via `sudo su -` (no extra user created) |
-| Network | Static IP or reserved DHCP, outbound to required repositories |
-
-## How to Use This Repository
+| Network | Static IP or reserved DHCP, outbound to required repositories (preflight-checked) |
 
 ### Download or Clone
 
@@ -36,13 +36,9 @@ Set repository root:
 export REPO_ROOT=$(pwd)
 ```
 
-## Step 0: Prepare the Operation Server
-
-The operation server is the control node. Everything runs from here.
-
 ### Provision the VM
 
-Provision a VM matching [Requirements](#requirements).
+Provision a VM matching [Requirements](#requirements) above.
 
 ### Run bootstrap
 
