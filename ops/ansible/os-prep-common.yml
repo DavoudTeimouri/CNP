@@ -40,7 +40,7 @@
 
     - name: LOG - OS package update result
       ansible.builtin.debug:
-        msg: "OS package update: {{ 'changed' if os_update_result.changed else 'ok' }}'{ ' - FAILED' if os_update_result.failed else '' }}"
+        msg: "OS package update: {{ 'changed' if (os_update_result.changed | default(false)) else 'ok' }}{{ ' - FAILED' if (os_update_result.failed | default(false)) else '' }}"
       when:
         - os_prep_update_os | bool
         - os_prep_log_level in ['info', 'debug']
@@ -69,7 +69,7 @@
 
     - name: LOG - Kernel update result
       ansible.builtin.debug:
-        msg: "Kernel update: {{ 'changed' if (kernel_update_rhel is defined and kernel_update_rhel.changed) or (kernel_update_debian is defined and kernel_update_debian.changed) else 'ok' }}{ ' - FAILED' if (kernel_update_rhel is defined and kernel_update_rhel.failed) or (kernel_update_debian is defined and kernel_update_debian.failed) else '' }}"
+        msg: "Kernel update: {{ 'changed' if ((kernel_update_rhel.changed | default(false)) or (kernel_update_debian.changed | default(false))) else 'ok' }}{{ ' - FAILED' if ((kernel_update_rhel.failed | default(false)) or (kernel_update_debian.failed | default(false))) else '' }}"
       when:
         - os_prep_update_kernel | bool
         - os_prep_log_level in ['info', 'debug']
@@ -84,13 +84,13 @@
         test_command: whoami
       when:
         - os_prep_update_reboot | bool
-        - (kernel_update_rhel is defined and kernel_update_rhel.changed) or (kernel_update_debian is defined and kernel_update_debian.changed)
+        - (kernel_update_rhel.changed | default(false)) or (kernel_update_debian.changed | default(false))
       register: reboot_result
       failed_when: false
 
     - name: LOG - Reboot result
       ansible.builtin.debug:
-        msg: "Reboot: {{ 'completed' if reboot_result.changed else 'not needed' }}{ ' - FAILED' if reboot_result.failed else '' }}"
+        msg: "Reboot: {{ 'completed' if (reboot_result.changed | default(false)) else 'not needed' }}{{ ' - FAILED' if (reboot_result.failed | default(false)) else '' }}"
       when:
         - os_prep_update_reboot | bool
         - os_prep_log_level in ['info', 'debug']
@@ -106,14 +106,14 @@
 
     - name: LOG - Base packages result
       ansible.builtin.debug:
-        msg: "Base packages: {{ 'changed' if base_packages_result.changed else 'ok' }}{{ ' - failed' if base_packages_result.failed else '' }}"
+        msg: "Base packages: {{ 'changed' if (base_packages_result.changed | default(false)) else 'ok' }}{{ ' - failed' if (base_packages_result.failed | default(false)) else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
     - name: Fail fast if base packages failed
       ansible.builtin.fail:
         msg: "Base package installation failed on {{ inventory_hostname }}"
       when:
-        - base_packages_result.failed
+        - base_packages_result.failed | default(false)
         - os_prep_fail_fast | bool
 
     - name: Role-based packages - install role-specific packages
@@ -200,20 +200,45 @@
       register: chrony_backup_result
       failed_when: false
 
-    - name: Time reference - keep distro defaults, replace only NTP servers
+    - name: Time reference - check for managed NTP block
+      ansible.builtin.shell: grep -q "CNP NTP SERVERS" /etc/chrony.conf
+      register: chrony_block_present
+      changed_when: false
+      failed_when: false
+      when:
+        - os_prep_time_manage | bool
+        - chrony_conf_exists.stat.exists | default(false)
+
+    - name: Time reference - remove distro server/pool lines (first run only)
       ansible.builtin.lineinfile:
         path: /etc/chrony.conf
-        regexp: '^#?\s*(server|pool)\s+'
-        line: "{{ item }}"
-        state: present
-      loop: "{{ os_prep_time_servers | map('regex_replace', '^(.*)$', 'server \\1 iburst') | list }}"
+        regexp: '^\s*(server|pool)\s+'
+        state: absent
+      when:
+        - os_prep_time_manage | bool
+        - chrony_conf_exists.stat.exists | default(false)
+        - os_prep_time_servers | length > 0
+        - (chrony_block_present.rc | default(1)) != 0
+      register: chrony_cleanup
+      failed_when: false
+      changed_when: chrony_cleanup.changed
+
+    - name: Time reference - write managed NTP servers block (distro defaults kept otherwise)
+      ansible.builtin.blockinfile:
+        path: /etc/chrony.conf
+        marker: "# {mark} CNP NTP SERVERS (managed: os_prep_time_servers)"
+        block: |
+          {% for srv in os_prep_time_servers %}
+          server {{ srv }} iburst
+          {% endfor %}
+        insertafter: EOF
       when:
         - os_prep_time_manage | bool
         - chrony_conf_exists.stat.exists | default(false)
         - os_prep_time_servers | length > 0
       register: chrony_config
       failed_when: false
-      changed_when: chrony_config.changed
+      changed_when: (chrony_config.changed | default(false)) or (chrony_cleanup.changed | default(false))
       notify: Restart time service
 
     - name: Time reference - enable and start chrony
@@ -227,14 +252,14 @@
 
     - name: LOG - Chrony result
       ansible.builtin.debug:
-        msg: "Chrony: install={{ 'ok' if not chrony_install.failed else 'failed' }}, config={{ 'changed' if (chrony_config.changed | default(false)) else 'ok' }}, service={{ 'ok' if not chrony_service.failed else 'failed' }}"
+        msg: "Chrony: install={{ 'ok' if not (chrony_install.failed | default(false)) else 'failed' }}, config={{ 'changed' if (chrony_config.changed | default(false)) else 'ok' }}, service={{ 'ok' if not (chrony_service.failed | default(false)) else 'failed' }}"
       when: os_prep_time_manage | bool and os_prep_log_level in ['info', 'debug']
 
     - name: Fail fast if chrony failed
       ansible.builtin.fail:
         msg: "Chrony setup failed on {{ inventory_hostname }}"
       when:
-        - chrony_install.failed or (chrony_config.failed | default(false)) or chrony_service.failed
+        - (chrony_install.failed | default(false)) or (chrony_config.failed | default(false)) or (chrony_service.failed | default(false))
         - os_prep_fail_fast | bool
 
     - name: Disable unnecessary services
@@ -253,7 +278,7 @@
 
     - name: LOG - Service disable results
       ansible.builtin.debug:
-        msg: "Service {{ item.item }}: {{ 'masked' if item.changed else 'already disabled' }}"
+        msg: "Service {{ item.item }}: {{ 'masked' if (item.changed | default(false)) else 'already disabled' }}"
       loop: "{{ disable_services_result.results | default([]) }}"
       when: os_prep_log_level == 'debug'
 
@@ -262,7 +287,7 @@
         msg: "WARNING: Failed to disable service {{ item.item }}: {{ item.msg | default('unknown error') }}"
       loop: "{{ disable_services_result.results | default([]) }}"
       when:
-        - item.failed
+        - item.failed | default(false)
         - os_prep_log_level in ['warn', 'info', 'debug']
 
     - name: Fail fast if service disable failed
@@ -281,7 +306,7 @@
 
     - name: LOG - SELinux result
       ansible.builtin.debug:
-        msg: "SELinux: {{ 'disabled' if selinux_result.changed else 'already disabled' }}"
+        msg: "SELinux: {{ 'disabled' if (selinux_result.changed | default(false)) else 'already disabled' }}"
       when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool and os_prep_log_level in ['info', 'debug']
 
     - name: Disable swap - swapoff all

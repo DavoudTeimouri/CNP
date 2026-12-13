@@ -54,7 +54,7 @@
       when: (os_prep_role_packages['artifact-repository'] | default([]) | length) > 0
       register: artifact_role_packages
       failed_when: false
-      changed_when: artifact_role_packages.changed
+      changed_when: artifact_role_packages.changed | default(false)
 
     - name: LOG - Artifact-repository role packages result
       ansible.builtin.debug:

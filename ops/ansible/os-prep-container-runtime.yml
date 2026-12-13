@@ -44,7 +44,7 @@
       ansible.builtin.set_fact:
         container_runtime_effective: >-
           {{ {'1': 'docker', '2': 'podman', '': 'docker', 'docker': 'docker', 'podman': 'podman'}
-             [(container_choice_prompt.user_input | default('1') | string | lower) if container_runtime_choice == 'prompt' else container_runtime_choice | lower] | default('invalid') }}
+             [((container_choice_prompt.user_input | default('1') if container_choice_prompt is defined else '1') | string | lower) if container_runtime_choice == 'prompt' else container_runtime_choice | lower] | default('invalid') }}
       failed_when: false
 
     - name: LOG - Effective runtime configuration (customize via -e or vars/main.yml)
@@ -107,18 +107,24 @@
         state: present
       register: container_pkg_result
       failed_when: false
-      changed_when: container_pkg_result.changed
+      changed_when: container_pkg_result.changed | default(false)
 
     - name: LOG - Runtime packages result
       ansible.builtin.debug:
         msg: "Runtime packages ({{ container_runtime_effective }}): {{ 'changed' if (container_pkg_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_pkg_result.failed | default(false)) else '' }}"
       when: os_prep_log_level in ['info', 'debug']
 
+    - name: Container runtime - check compose present
+      ansible.builtin.command: "{{ 'docker compose version' if container_runtime_effective == 'docker' else 'podman-compose --version' }}"
+      register: container_compose_check
+      changed_when: false
+      failed_when: false
+
     - name: Container runtime - warn if compose missing
       ansible.builtin.debug:
-        msg: "WARNING: docker-compose/podman-compose not found after install — check packages for {{ ansible_os_family }} (deploy playbooks need Compose)."
+        msg: "WARNING: compose not found after install ({{ container_compose_check.stdout | default('missing') | truncate(80) }}) — check packages for {{ ansible_os_family }} (deploy playbooks need Compose)."
       when:
-        - container_pkg_result is succeeded
+        - (container_compose_check.rc | default(1)) != 0
         - os_prep_log_level in ['warn', 'info', 'debug']
 
     # ----- Docker config -----
@@ -166,7 +172,7 @@
         - not (container_daemon_stat.stat.exists | default(false)) or (container_daemon_prompt.user_input | default('no') | lower) == 'yes'
       register: container_daemon_result
       failed_when: false
-      changed_when: container_daemon_result.changed
+      changed_when: container_daemon_result.changed | default(false)
       notify: Restart docker
 
     - name: LOG - Docker daemon.json result
@@ -203,7 +209,7 @@
         - container_http_proxy | length > 0 or container_https_proxy | length > 0
       register: container_proxy_result
       failed_when: false
-      changed_when: container_proxy_result.changed
+      changed_when: container_proxy_result.changed | default(false)
       notify: Restart docker
 
     - name: Docker - enable and start service
@@ -268,7 +274,7 @@
         - not (container_reg_stat.stat.exists | default(false)) or (container_reg_prompt.user_input | default('no') | lower) == 'yes'
       register: container_reg_result
       failed_when: false
-      changed_when: container_reg_result.changed
+      changed_when: container_reg_result.changed | default(false)
 
     - name: LOG - Podman registries.conf result
       ansible.builtin.debug:
@@ -288,7 +294,7 @@
       when: container_runtime_effective == 'podman'
       register: container_conf_result
       failed_when: false
-      changed_when: container_conf_result.changed
+      changed_when: container_conf_result.changed | default(false)
 
     - name: LOG - Podman containers.conf result
       ansible.builtin.debug:

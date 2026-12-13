@@ -4,7 +4,7 @@
     "max-size": "{{ container_log_max_size }}",
     "max-file": "{{ container_log_max_file }}"
   },
-  "storage-driver": "{{ container_storage_driver }}",
+  "storage-driver": "{{ 'overlay2' if container_storage_driver == 'overlay' else container_storage_driver }}",
   {% if container_data_root | length > 0 %}
   "data-root": "{{ container_data_root }}",
   {% endif %}

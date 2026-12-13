@@ -87,6 +87,7 @@ trap 'error_handler ${LINENO} "${BASH_COMMAND}" $?' ERR
 
 cleanup_handler() {
   local exit_code=$?
+  trap - ERR EXIT
   local duration=$(( $(date +%s) - START_TIME ))
   log_raw ""
   log_raw "${GREEN}=== Bootstrap Summary ===${NC}"
@@ -96,9 +97,9 @@ cleanup_handler() {
   log_info "Errors: ${ERRORS}"
   if [[ ${ERRORS} -gt 0 ]]; then
     log_error "Bootstrap completed with errors. Check ${LOG_FILE}"
-    exit 1
+    exit_code=1
   else
-    log_info "Bootstrap completed successfully."
+    exit_code=0
   fi
   exit ${exit_code}
 }
@@ -109,11 +110,14 @@ run_cmd() {
   shift
   log_substep "${description}"
   log_debug "Running: $*"
-  if "$@"; then
+  set +e
+  "$@"
+  local rc=$?
+  set -e
+  if [[ ${rc} -eq 0 ]]; then
     log_success "${description}"
     return 0
   else
-    local rc=$?
     log_failure "${description} (exit code: ${rc})"
     return ${rc}
   fi
@@ -124,11 +128,14 @@ run_cmd_ignore() {
   shift
   log_substep "${description}"
   log_debug "Running (ignore errors): $*"
-  if "$@"; then
+  set +e
+  "$@"
+  local rc=$?
+  set -e
+  if [[ ${rc} -eq 0 ]]; then
     log_success "${description}"
     return 0
   else
-    local rc=$?
     log_warn "${description} failed (exit code: ${rc}) - continuing"
     return 0
   fi
@@ -181,7 +188,7 @@ case "$OS_ID" in
     if [[ "$PKG_SOURCE" == "internal" ]]; then
       OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-}"
     else
-      OS_REPO_CHECK_URL="$(grep -rhoE 'https?://[^/[:space:]"]+' /etc/yum.repos.d/*.repo 2>/dev/null | head -n1 || true)"
+      OS_REPO_CHECK_URL="$(grep -rhE '^baseurl=' /etc/yum.repos.d/*.repo 2>/dev/null | grep -oE 'https?://[^/[:space:]"]+' | head -n1 || true)"
     fi
     ;;
   *) OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-}" ;;
@@ -211,7 +218,7 @@ check_repo() {
 log_info "Configuration (checked before any install):"
 log_info "  OS: ${OS_PRETTY} (${OS_ID})"
 log_info "  Package source: ${PKG_SOURCE}${INTERNAL_MIRROR_URL:+ (${INTERNAL_MIRROR_URL})}"
-log_info "  Workspace: /workspace (vault_pass: $([[ -f /workspace/.vault_pass ]] && echo exists-will-prompt-before-overwrite || echo not-found), repo clone: $([[ -d /workspace/ansible/.git ]] && echo already-present-will-skip || echo needed))"
+log_info "  Workspace: /workspace (vault: ${USE_VAULT:-no} (opt-in), repo clone: $([[ -d /workspace/ansible/.git ]] && echo already-present-will-skip || echo needed))"
 log_info "  Root SSH key: $([[ -f /root/.ssh/id_ed25519 ]] && echo exists-will-keep || echo will-generate)"
 log_info "Required repositories:"
 
@@ -241,8 +248,9 @@ if [[ "$PKG_SOURCE" == "internal" ]]; then
       CODENAME="${VERSION_CODENAME:-}"
       if [[ -z "$CODENAME" ]]; then
         case "$OS_ID" in
-          debian|devuan) CODENAME="$(echo "${VERSION_CODENAME:-trixie}" | tr -d ' ')" ;;
-          *) CODENAME="${VERSION_CODENAME:-noble}" ;;
+          debian) CODENAME="trixie" ;;
+          devuan) CODENAME="daedalus" ;;
+          *) CODENAME="noble" ;;
         esac
       fi
       echo "deb [trusted=yes] ${INTERNAL_MIRROR_URL%/} ${CODENAME} main restricted universe multiverse" > /etc/apt/sources.list.d/cnp-internal.list
