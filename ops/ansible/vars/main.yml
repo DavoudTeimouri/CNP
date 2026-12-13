@@ -93,9 +93,40 @@ artifact_upstreams:            # taught in post-deploy guide; grows during proje
 artifact_image_source: "auto"  # auto|online|offline — how manager images reach the target (see below)
 artifact_offline_dir: ""       # offline: local dir (on controller) holding <manager>-<version>.tar; empty = {{ artifact_data_root }}/<manager>/images
 artifact_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
-artifact_runtime_packages:     # installed by deploy-artifact-repository.yml (not bootstrap)
+artifact_runtime_packages:     # legacy fallback only; prefer os-prep-container-runtime.yml
   Debian: [docker.io, docker-compose-v2]
   RedHat: [docker, docker-compose-plugin]
+
+# Container Runtime Prep (any container host) — os-prep-container-runtime.yml
+container_runtime: "prompt"          # prompt|docker|podman (default prompt; preset to skip asking)
+container_version: ""                # empty = distro default; override e.g. docker-ce pin handling is manual
+container_data_root: ""              # empty = distro default (/var/lib/docker|podman under /workspace/projects override when set)
+container_bridge_network: "172.31.0.1/24"  # Docker bip gateway (empty = Docker default)
+container_bridge_subnet: ""          # fixed-cidr (empty = derive from pool)
+container_default_pool: "172.30.0.0/16"
+container_default_pool_size: 24
+container_mtu: 1500
+container_dns_bind_port: 53
+container_network_backend: "netavark"  # podman only: netavark|cni
+container_storage_driver: "overlay"    # docker: overlay2|vfs; podman: overlay|vfs
+container_log_driver: "json-file"      # docker: json-file|journald|local; podman: k8s-file|journald
+container_log_max_size: "10m"
+container_log_max_file: "3"
+container_live_restore: true           # docker only
+container_max_concurrent_downloads: 10
+container_max_concurrent_uploads: 5
+container_registry_mirrors: []         # e.g. ["https://mirror.example.com"] — pull-through mirrors first
+container_insecure_registries: []      # e.g. ["artifacts.example.com:5000", "10.0.0.30:5000"]
+container_http_proxy: ""               # optional egress proxy for pulls: http://proxy:3128
+container_https_proxy: ""
+container_no_proxy: "localhost,127.0.0.1"
+container_runtime_packages:
+  docker:
+    Debian: [docker.io, docker-compose-v2]
+    RedHat: [docker, docker-compose-plugin]
+  podman:
+    Debian: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
+    RedHat: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
 
 # Harbor (pinned; override with -e harbor_version=<x.y.z>)
 harbor_version: "2.13.2"

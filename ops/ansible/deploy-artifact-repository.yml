@@ -166,36 +166,23 @@
         - artifact_manager_effective in ['harbor', 'nexus']
         - os_prep_log_level in ['info', 'debug']
 
-    # ----- Container runtime (separate from bootstrap) -----
-    - name: Artifact - install container runtime packages
-      ansible.builtin.package:
-        name: "{{ artifact_runtime_packages[ansible_os_family] | default([]) }}"
-        state: present
-      when: artifact_manager_effective in ['harbor', 'nexus']
-      register: artifact_runtime_result
+    # ----- Container runtime (prepared separately; see os-prep-container-runtime.yml) -----
+    - name: Artifact - check container runtime present
+      ansible.builtin.command: "{{ 'docker --version' if container_runtime_effective is defined and container_runtime_effective == 'docker' else 'podman --version' }}"
+      register: artifact_runtime_check
       failed_when: false
-      changed_when: artifact_runtime_result.changed
-
-    - name: LOG - Artifact runtime result
-      ansible.builtin.debug:
-        msg: "Container runtime: {{ 'changed' if (artifact_runtime_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (artifact_runtime_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective in ['harbor', 'nexus']
-        - os_prep_log_level in ['info', 'debug']
-
-    - name: Artifact - enable and start Docker
-      ansible.builtin.systemd:
-        name: docker
-        state: started
-        enabled: yes
+      changed_when: false
       when: artifact_manager_effective in ['harbor', 'nexus']
-      register: artifact_docker_result
-      failed_when: false
-      changed_when: (artifact_docker_result.changed | default(false))
 
-    - name: LOG - Docker service result
+    - name: LOG - Artifact runtime hint
       ansible.builtin.debug:
-        msg: "Docker service: {{ 'changed' if (artifact_docker_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (artifact_docker_result.failed | default(false)) else '' }}"
+        msg: >-
+          Container runtime check: {{ artifact_runtime_check.stdout | default('not found') | truncate(120) }}.
+          If missing, run first from Operation Server:
+          ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker|podman
+          -e container_insecure_registries='["{{ artifact_hostname }}"]'
+          -e container_registry_mirrors='["https://{{ artifact_hostname }}"]'
+          (customize bridge/pool/mtu/log vars in vars/main.yml). Deploy assumes runtime ready.
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
         - os_prep_log_level in ['info', 'debug']

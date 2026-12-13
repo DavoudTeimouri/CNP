@@ -1,0 +1,60 @@
+# Container Runtime Preparation
+
+Any host that runs containers gets its runtime prepared **before** deploying workloads — Docker or Podman, chosen by you, customized by vars. Runs from the Operation Server; common OS prep (`os-prep-common.yml`) runs first, then runtime choice + config.
+
+## Choose a runtime
+
+Playbook asks (preset to skip asking with `-e container_runtime=...`):
+
+| Choice | Runtime | Config file rendered |
+|--------|---------|----------------------|
+| 1 (default) | **Docker** | `/etc/docker/daemon.json` (+ optional systemd proxy drop-in) |
+| 2 | **Podman** | `/etc/containers/registries.conf` + `containers.conf` |
+
+All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml`:
+
+- **Network:** `container_bridge_network` (Docker `bip`, default `172.31.0.1/24`), `container_bridge_subnet` (`fixed-cidr`, empty = derive), `container_default_pool`/`container_default_pool_size` (`172.30.0.0/16`/24), `container_mtu`, Podman `container_network_backend` (`netavark`|`cni`), `container_dns_bind_port`
+- **Registries:** `container_registry_mirrors` (pull-through mirrors, first wins), `container_insecure_registries` (HTTP/self-signed hosts, e.g. your artifact repository)
+- **Storage/logs:** `container_data_root` (empty = distro default), `container_storage_driver` (`overlay2`/`overlay`|`vfs`), `container_log_driver` + `container_log_max_size`/`container_log_max_file`, Docker `container_live_restore`, `container_max_concurrent_downloads`/`uploads`
+- **Egress proxy (pulls):** `container_http_proxy`/`container_https_proxy`/`container_no_proxy` → Docker systemd drop-in
+
+## Prepare
+
+```bash
+# Interactive choice:
+ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
+  --vault-password-file /workspace/.vault_pass
+
+# Preset (no prompt), e.g. Docker + internal artifact repo as mirror/insecure:
+ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
+  -e container_runtime=docker \
+  -e 'container_insecure_registries=["artifacts.example.com:5000"]' \
+  -e 'container_registry_mirrors=["https://artifacts.example.com"]' \
+  --vault-password-file /workspace/.vault_pass
+
+# Podman example:
+ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
+  -e container_runtime=podman \
+  --vault-password-file /workspace/.vault_pass
+```
+
+What it does:
+
+1. Imports common OS prep (packages, chrony NTP-only, swap, SSH check-only — no sysctl, no SSH edits).
+2. Prompts/preset runtime, prints effective config.
+3. Applies runtime sysctl from `ops/ansible/sysctl/container-runtime.yml` (`container_sysctl`: bridge forwarding, connection queues, `vm.max_map_count`, `fs.file-max`/`nr_open`).
+4. Installs runtime packages (`container_runtime_packages[docker|podman][Debian|RedHat]`).
+5. **Docker:** renders `/etc/docker/daemon.json` (backup + prompt before overwrite), optional proxy drop-in, enables/starts service. Verify with `docker info`.
+6. **Podman:** renders `/etc/containers/registries.conf` (mirrors + insecure) and `containers.conf` (runtime/network/log). Verify with `podman info`.
+
+Existing `daemon.json` / `registries.conf` prompt before overwrite; backups kept.
+
+## Relation to other steps
+
+- **Bootstrap (Step 0)** installs **no** runtime — by design.
+- **Step 1 deploy** assumes a prepared runtime: it checks `docker/podman --version` and logs the exact prep command if missing (with insecure/mirror presets for your artifact host). It no longer installs Docker ad hoc.
+- **Compose note (Podman):** templates use `pull_policy` + bind mounts compatible with `podman-compose`; Docker-specific `depends_on`/`networks` behave the same. Pick runtime per host, deploy unchanged.
+
+## Sysctl ownership
+
+Runtime sysctl lives in `ops/ansible/sysctl/container-runtime.yml`, applied only here. Artifact-repository sysctl (`sysctl/artifact-repository.yml`) still applies on registry hosts via its wrapper — overlapping keys are identical by design (bridge/FD/map), DB/JVM extras stay role-owned.

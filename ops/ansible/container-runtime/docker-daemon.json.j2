@@ -1,0 +1,26 @@
+{
+  "log-driver": "{{ container_log_driver }}",
+  "log-opts": {
+    "max-size": "{{ container_log_max_size }}",
+    "max-file": "{{ container_log_max_file }}"
+  },
+  "storage-driver": "{{ container_storage_driver }}",
+  {% if container_data_root | length > 0 %}
+  "data-root": "{{ container_data_root }}",
+  {% endif %}
+  {% if container_bridge_network | length > 0 %}
+  "bip": "{{ container_bridge_network }}",
+  {% if container_bridge_subnet | length > 0 %}
+  "fixed-cidr": "{{ container_bridge_subnet }}",
+  {% endif %}
+  {% endif %}
+  "default-address-pools": [
+    { "base": "{{ container_default_pool }}", "size": {{ container_default_pool_size }} }
+  ],
+  "mtu": {{ container_mtu }},
+  "live-restore": {{ 'true' if container_live_restore else 'false' }},
+  "max-concurrent-downloads": {{ container_max_concurrent_downloads }},
+  "max-concurrent-uploads": {{ container_max_concurrent_uploads }},
+  "insecure-registries": [{% for r in container_insecure_registries %}"{{ r }}"{% if not loop.last %}, {% endif %}{% endfor %}],
+  "registry-mirrors": [{% for m in container_registry_mirrors %}"{{ m }}"{% if not loop.last %}, {% endif %}{% endfor %}]
+}

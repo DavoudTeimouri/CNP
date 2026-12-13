@@ -1,0 +1,301 @@
+---
+# Container Runtime Preparation — any host that runs containers (Docker or Podman)
+# Usage (from Operation Server):
+#   ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
+#     --vault-password-file /workspace/.vault_pass
+#   # preset runtime + network/mirrors (no prompt):
+#   ansible-playbook ... -e container_runtime=docker \
+#     -e container_bridge_network=172.31.0.1/24 -e container_default_pool=172.30.0.0/16 \
+#     -e container_registry_mirrors='["https://mirror.example.com"]' \
+#     -e container_insecure_registries='["artifacts.example.com:5000"]'
+# Common prep runs first (import_play), then runtime choice + config. Run BEFORE
+# deploy-artifact-repository.yml (or any Compose deploy) on that host.
+
+- name: Common OS preparation (all roles)
+  ansible.builtin.import_playbook: os-prep-common.yml
+
+- name: Container runtime preparation
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - vars/main.yml
+    - sysctl/container-runtime.yml
+    - ../../lib/ansible/logging.yml
+  vars:
+    role_name: container-runtime
+    container_runtime_choice: "{{ container_runtime | default('prompt') }}"
+
+  pre_tasks:
+    - name: LOG - Container runtime prep start
+      ansible.builtin.debug:
+        msg: "=== Container runtime preparation started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
+      run_once: true
+      delegate_to: localhost
+
+  tasks:
+    - name: Container runtime - prompt user to choose runtime
+      ansible.builtin.pause:
+        prompt: "Container runtime: [1] Docker [2] Podman [1]: "
+      when: container_runtime_choice == 'prompt'
+      register: container_choice_prompt
+      failed_when: false
+
+    - name: Container runtime - resolve choice
+      ansible.builtin.set_fact:
+        container_runtime_effective: >-
+          {{ {'1': 'docker', '2': 'podman', '': 'docker', 'docker': 'docker', 'podman': 'podman'}
+             [(container_choice_prompt.user_input | default('1') | string | lower) if container_runtime_choice == 'prompt' else container_runtime_choice | lower] | default('invalid') }}
+      failed_when: false
+
+    - name: LOG - Effective runtime configuration (customize via -e or vars/main.yml)
+      ansible.builtin.debug:
+        msg: >-
+          Runtime={{ container_runtime_effective }};
+          bridge={{ container_bridge_network }};
+          pool={{ container_default_pool }}/{{ container_default_pool_size }};
+          mtu={{ container_mtu }}; storage={{ container_storage_driver }};
+          log={{ container_log_driver }} {{ container_log_max_size }}x{{ container_log_max_file }};
+          mirrors={{ container_registry_mirrors | join(',') }};
+          insecure={{ container_insecure_registries | join(',') }};
+          proxy={{ container_http_proxy | default('none') }}
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Container runtime - fail fast on invalid choice
+      ansible.builtin.fail:
+        msg: "Unknown container_runtime '{{ container_runtime_effective }}'. Use docker|podman."
+      when: container_runtime_effective not in ['docker', 'podman']
+      register: container_choice_result
+      failed_when: false
+
+    - name: LOG - Runtime choice result
+      ansible.builtin.debug:
+        msg: "Runtime choice: {{ container_runtime_effective }}{{ ' - FAILED' if container_choice_result.failed | default(false) else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Container runtime - apply role sysctl (sysctl/container-runtime.yml)
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        sysctl_set: yes
+        state: present
+        reload: yes
+      loop: "{{ container_sysctl | dict2items }}"
+      when: (container_sysctl | default({}) | length) > 0
+      register: container_sysctl_result
+      failed_when: false
+      changed_when: (container_sysctl_result.changed | default(false))
+
+    - name: LOG - Runtime sysctl result
+      ansible.builtin.debug:
+        msg: "Runtime sysctl: {{ (container_sysctl_result.results | default([])) | selectattr('changed') | list | length }} changed, {{ (container_sysctl_result.results | default([])) | selectattr('failed') | list | length }} failed"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Container runtime - install packages
+      ansible.builtin.package:
+        name: "{{ container_runtime_packages[container_runtime_effective][ansible_os_family] | default([]) }}"
+        state: present
+      register: container_pkg_result
+      failed_when: false
+      changed_when: container_pkg_result.changed
+
+    - name: LOG - Runtime packages result
+      ansible.builtin.debug:
+        msg: "Runtime packages ({{ container_runtime_effective }}): {{ 'changed' if (container_pkg_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_pkg_result.failed | default(false)) else '' }}"
+      when: os_prep_log_level in ['info', 'debug']
+
+    - name: Container runtime - warn if compose missing
+      ansible.builtin.debug:
+        msg: "WARNING: docker-compose/podman-compose not found after install — check packages for {{ ansible_os_family }} (deploy playbooks need Compose)."
+      when:
+        - container_pkg_result is succeeded
+        - os_prep_log_level in ['warn', 'info', 'debug']
+
+    # ----- Docker config -----
+    - name: Docker - create config/data dirs
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/docker
+        - "{{ container_data_root if container_data_root | length > 0 else '/var/lib/docker' }}"
+      when: container_runtime_effective == 'docker'
+      register: container_docker_dirs
+      failed_when: false
+      changed_when: (container_docker_dirs.changed | default(false))
+
+    - name: Docker - stat daemon.json
+      ansible.builtin.stat:
+        path: /etc/docker/daemon.json
+      when: container_runtime_effective == 'docker'
+      register: container_daemon_stat
+      failed_when: false
+
+    - name: Docker - prompt before overwrite daemon.json
+      ansible.builtin.pause:
+        prompt: "/etc/docker/daemon.json already exists. Overwrite with runtime template? (yes/no): "
+      when:
+        - container_runtime_effective == 'docker'
+        - container_daemon_stat.stat.exists | default(false)
+      register: container_daemon_prompt
+      failed_when: false
+
+    - name: Docker - render daemon.json
+      ansible.builtin.template:
+        src: container-runtime/docker-daemon.json.j2
+        dest: /etc/docker/daemon.json
+        owner: root
+        group: root
+        mode: "0644"
+        backup: yes
+      when:
+        - container_runtime_effective == 'docker'
+        - not (container_daemon_stat.stat.exists | default(false)) or (container_daemon_prompt.user_input | default('no') | lower) == 'yes'
+      register: container_daemon_result
+      failed_when: false
+      changed_when: container_daemon_result.changed
+      notify: Restart docker
+
+    - name: LOG - Docker daemon.json result
+      ansible.builtin.debug:
+        msg: "Docker daemon.json: {{ 'changed' if (container_daemon_result.changed | default(false)) else 'ok/skipped' }}{ ' - FAILED' if (container_daemon_result.failed | default(false)) else '' }}"
+      when:
+        - container_runtime_effective == 'docker'
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: Docker - proxy drop-in for pulls
+      ansible.builtin.file:
+        path: /etc/systemd/system/docker.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when:
+        - container_runtime_effective == 'docker'
+        - container_http_proxy | length > 0 or container_https_proxy | length > 0
+      register: container_proxy_dir
+      failed_when: false
+
+    - name: Docker - render proxy drop-in
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/system/docker.service.d/http-proxy.conf
+        regexp: '^{{ item.key }}='
+        line: "{{ item.key }}={{ item.value }}"
+        create: yes
+        mode: "0644"
+      loop:
+        - { key: "Environment", value: "\"HTTP_PROXY={{ container_http_proxy }}\" \"HTTPS_PROXY={{ container_https_proxy }}\" \"NO_PROXY={{ container_no_proxy }}\"" }
+      when:
+        - container_runtime_effective == 'docker'
+        - container_http_proxy | length > 0 or container_https_proxy | length > 0
+      register: container_proxy_result
+      failed_when: false
+      changed_when: container_proxy_result.changed
+      notify: Restart docker
+
+    - name: Docker - enable and start service
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: yes
+        daemon_reload: yes
+      when: container_runtime_effective == 'docker'
+      register: container_docker_svc
+      failed_when: false
+      changed_when: (container_docker_svc.changed | default(false))
+
+    - name: LOG - Docker service result
+      ansible.builtin.debug:
+        msg: "Docker service: {{ 'changed' if (container_docker_svc.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_docker_svc.failed | default(false)) else '' }} — verify: docker info (mirrors/insecure/pools from daemon.json)"
+      when:
+        - container_runtime_effective == 'docker'
+        - os_prep_log_level in ['info', 'debug']
+
+    # ----- Podman config -----
+    - name: Podman - create config dirs
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/containers
+      when: container_runtime_effective == 'podman'
+      register: container_podman_dirs
+      failed_when: false
+      changed_when: (container_podman_dirs.changed | default(false))
+
+    - name: Podman - stat registries.conf
+      ansible.builtin.stat:
+        path: /etc/containers/registries.conf
+      when: container_runtime_effective == 'podman'
+      register: container_reg_stat
+      failed_when: false
+
+    - name: Podman - prompt before overwrite registries.conf
+      ansible.builtin.pause:
+        prompt: "/etc/containers/registries.conf already exists. Overwrite with runtime template? (yes/no): "
+      when:
+        - container_runtime_effective == 'podman'
+        - container_reg_stat.stat.exists | default(false)
+      register: container_reg_prompt
+      failed_when: false
+
+    - name: Podman - render registries.conf
+      ansible.builtin.template:
+        src: container-runtime/podman-registries.conf.j2
+        dest: /etc/containers/registries.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: yes
+      when:
+        - container_runtime_effective == 'podman'
+        - not (container_reg_stat.stat.exists | default(false)) or (container_reg_prompt.user_input | default('no') | lower) == 'yes'
+      register: container_reg_result
+      failed_when: false
+      changed_when: container_reg_result.changed
+
+    - name: LOG - Podman registries.conf result
+      ansible.builtin.debug:
+        msg: "Podman registries.conf: {{ 'changed' if (container_reg_result.changed | default(false)) else 'ok/skipped' }}{ ' - FAILED' if (container_reg_result.failed | default(false)) else '' }}"
+      when:
+        - container_runtime_effective == 'podman'
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: Podman - render containers.conf
+      ansible.builtin.template:
+        src: container-runtime/podman-containers.conf.j2
+        dest: /etc/containers/containers.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: yes
+      when: container_runtime_effective == 'podman'
+      register: container_conf_result
+      failed_when: false
+      changed_when: container_conf_result.changed
+
+    - name: LOG - Podman containers.conf result
+      ansible.builtin.debug:
+        msg: "Podman containers.conf: {{ 'changed' if (container_conf_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_conf_result.failed | default(false)) else '' }} — verify: podman info (registries/network from containers.conf)"
+      when:
+        - container_runtime_effective == 'podman'
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: LOG - Container runtime prep end
+      ansible.builtin.debug:
+        msg: "=== Container runtime preparation finished on {{ inventory_hostname }} (runtime={{ container_runtime_effective }}) ==="
+      run_once: true
+      delegate_to: localhost
+
+  handlers:
+    - name: Restart docker
+      ansible.builtin.systemd:
+        name: docker
+        state: restarted
+        daemon_reload: yes
