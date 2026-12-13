@@ -1,17 +1,13 @@
 ---
-# Container Runtime Preparation — INFRASTRUCTURE (not a role): any host that
-# runs containers (Docker or Podman) needs this, whatever its role is.
-# Usage (from Operation Server):
-#   ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml \
-#     (add --vault-password-file /workspace/.vault_pass ONLY if you enabled vault secrets; default: run as root/sudoer, no flag)
-#   # preset runtime + network/mirrors (no prompt):
-#   ansible-playbook ... -e container_runtime=docker \
-#     -e container_bridge_network=172.31.0.1/24 -e container_default_pool=172.30.0.0/16 \
-#     -e container_registry_mirrors='["https://mirror.example.com"]' \
-#     -e container_insecure_registries='["artifacts.example.com:5000"]'
-# Caller owns ordering: role wrappers import common first, then this file.
-# Standalone runs include common prep via docs/container-runtime.md wrappers; this file itself is runtime-only (role wrappers import common first).
-# Run BEFORE deploy-artifact-repository.yml (or any Compose deploy) on that host.
+# Container Runtime Preparation (infrastructure, NOT a role).
+# Description: Prepares any host that runs containers with Docker or Podman — whatever its
+#   role is — with user-chosen bridge/pool/MTU, registry mirrors, insecure registries, proxy
+#   env, storage/log drivers, and runtime sysctl. Run BEFORE any Compose deploy on that host.
+# Usage (from Operation Server, always scope with -l <host>|<group>):
+#   ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker|podman
+# Notes: Role wrappers import this AFTER common (common -> runtime -> role). Standalone runs
+#   still need common prep first — see docs/container-runtime.md. Runtime != role: a host's
+#   role stays e.g. artifact-repository even though it runs Docker/Podman.
 
 - name: Container runtime preparation (infrastructure, not a role)
   hosts: all
@@ -96,7 +92,6 @@
         state: present
         reload: yes
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
-      register: container_maxmap_result
       failed_when: false
 
     - name: Container runtime - install packages
@@ -190,7 +185,6 @@
       when:
         - container_runtime_effective == 'docker'
         - container_http_proxy | length > 0 or container_https_proxy | length > 0
-      register: container_proxy_dir
       failed_when: false
 
     - name: Docker - render proxy drop-in

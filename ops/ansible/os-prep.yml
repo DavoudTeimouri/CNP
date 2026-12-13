@@ -1,4 +1,12 @@
 ---
+# OS Preparation Entry Point (Step 0).
+# Description: Thin entry point that imports the shared common prep playbook. Run this on the
+#   Operation Server itself. For target hosts use the role wrapper instead
+#   (os-prep-<role>.yml), which imports common first, then adds role extras.
+# Usage (from Operation Server, always scope with -l <host>|<group>):
+#   ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep.yml
+# Notes: Common logic lives in os-prep-common.yml. SSH is check-only everywhere (no hardening
+#   edits). Chrony keeps distro defaults; only NTP servers change (family-derived paths).
 # OS preparation entry point.
 #   Operation Server itself (Step 0):  ansible-playbook -i inventory.yml ops/ansible/os-prep.yml
 #   Artifact-repository target (Step 1 role):    ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml

@@ -1,5 +1,9 @@
-# Per-role sysctl — Container runtime host (Docker or Podman)
-# Applied ONLY by os-prep-container-runtime.yml. Common prep applies NO sysctl.
+# Container-runtime infrastructure sysctl (Docker/Podman hosts).
+# Description: Bridge forwarding + ingress backlog/port-range deltas every container host
+#   needs, whatever its role. vm.max_map_count floor applied only-if-low in the playbook.
+# Usage: loaded only by ops/ansible/os-prep-container-runtime.yml via vars_files.
+# Notes: Runtime is infrastructure, not a role — this file applies on ANY container host.
+#   Common prep applies NO sysctl. Keep only evidence-based deltas (see _template.yml).
 # Trimmed rule: keep ONLY keys whose distro default is insufficient.
 # Removed as default-OK: somaxconn (4096), tcp_max_syn_backlog (RAM-scaled),
 # tcp_tw_reuse (2), fs.file-max (unlimited), fs.nr_open (1048576),

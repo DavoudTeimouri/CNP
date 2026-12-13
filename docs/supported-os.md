@@ -1,5 +1,7 @@
 # Supported operating systems
 
+<!-- Supported OS guide. Description/usage live in README.md; this file is the full detail for this step. -->
+
 Rule: **Debian family (`apt`) or RedHat family (`dnf`)** — bootstrap accepts any matching `ID` in `/etc/os-release`; playbooks branch only on `ansible_os_family` (`Debian`/`RedHat`) + `ansible_pkg_mgr`. No per-release code paths.
 
 | Family | Accepted `ID`s | Current majors (Dec 2026) | Verified |

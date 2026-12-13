@@ -1,4 +1,7 @@
-# Per-role sysctl template — copy per future role: sysctl/<role>.yml
+# Sysctl template for FUTURE roles — copy to sysctl/<role>.yml, never loaded directly.
+# Description: Check-list + rules for authoring a per-role sysctl file (evidence-based
+#   deltas only, defaults omitted). Not referenced by any playbook by design.
+# Usage: cp _template.yml <role>.yml, trim to your role's real deltas, keep the header.
 # Rule: sysctl belongs to the ROLE that needs it, on the host that runs that role.
 # Common prep (os-prep-common.yml) applies NO sysctl. Each os-prep-<role>.yml
 # loads its own file via vars_files / include_vars and applies it.

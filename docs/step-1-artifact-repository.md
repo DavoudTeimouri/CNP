@@ -1,5 +1,7 @@
 # Step 1: Internal Repository / Artifact Repository Manager
 
+<!-- Step 1 guide. Description/usage live in README.md; this file is the full detail for this step. -->
+
 Run from the Operation Server against the target server. You may skip this step entirely and use an existing artifact repository or the Internet for later steps.
 
 ## Choose a manager
@@ -15,7 +17,7 @@ Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 
 All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml` — full candidate set:
 
-- **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_tls_cert`/`artifact_tls_key`, `artifact_admin_user`/`artifact_admin_password` (via `-e`/vault-if-enabled), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
+- **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_admin_user`/`artifact_admin_password` (via `-e`/vault-if-enabled), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
 - **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, quotas/scan policy vars
 - **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory`, `nexus_extra_opts`/`nexus_extra_ports`, `nexus_anonymous_pull`, `nexus_blobstore_dir`, `nexus_allow_http`, docker ports
 - **Squid:** `squid_http_port`/`squid_https_port`, `squid_cache_gb`/`squid_cache_mem_mb`, `squid_max_object_size`/`squid_min_object_size`, `squid_cache_l1`/`squid_cache_l2`, `squid_dns_servers`, `squid_forwarded_for`/`squid_via`, `squid_acls`, `squid_http_access_rules`, refresh patterns

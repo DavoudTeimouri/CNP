@@ -1,5 +1,7 @@
 # Step 0: Prepare the Operation Server
 
+<!-- Step 0 guide. Description/usage live in README.md; this file is the full detail for this step. -->
+
 The operation server is the control node. Everything runs from here.
 
 ## Requirements
@@ -162,7 +164,6 @@ All variables in `ops/ansible/vars/main.yml`. Override via `-e` or inventory.
 | `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
 | `os_prep_time_manage` | true | chrony: distro defaults kept; only NTP servers replaced (managed block in main config; Debian `/etc/chrony/sources.d/*.sources` pools backed up + disabled so they do not override) |
 | `os_prep_swap_off` | true | disable swap |
-| `os_prep_ssh_check_only` | true | SSH compatibility check only (no hardening, no edits) |
 
 ## Mandatory Logging & Error Handling
 

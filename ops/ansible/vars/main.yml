@@ -1,5 +1,11 @@
 ---
-# OS Preparation variables - generic for all roles
+# Shared variables for all playbooks (single source of truth).
+# Description: OS-prep baseline, role maps, artifact-repository + container-runtime +
+#   Harbor/Nexus/Squid knobs. Override per-run with -e or per-host in inventory.yml.
+#   Secrets stay empty here — pass via -e (or vault group_vars/all/vault.yml if enabled).
+# Usage: loaded via vars_files by every playbook in ops/ansible/; do not run directly.
+# Notes: role keys must match role_name exactly (os_prep_role_packages[<role>],
+#   os_prep_role_services_enable[<role>], sysctl/<role>.yml). See README 'Inventory and host roles'.
 
 # Time reference
 os_prep_time_manage: true
@@ -47,7 +53,6 @@ os_prep_base_packages:
 # No global sysctl: each role owns sysctl/<role>.yml (common prep applies none)
 
 # SSH compatibility check only (no hardening, no edits)
-os_prep_ssh_check_only: true
 
 # OS Update configuration
 os_prep_update_os: false          # if true, run package updates
@@ -70,7 +75,6 @@ os_prep_role_services_enable:
 # Mandatory logging / error handling configuration
 os_prep_log_level: "info"          # debug, info, warn, error
 os_prep_fail_fast: false           # if true, stop on first task failure
-os_prep_ignore_errors_default: false
 os_prep_config_overwrite: "prompt"
 
 # Credentials: OPTIONAL vault (group_vars/all/vault.yml) or plain -e vars. Default flow uses NO vault: Ansible connects as root/sudoer user (inventory ansible_user + become). Enable vault only if you want encrypted secrets in repo.
@@ -89,7 +93,6 @@ artifact_config_overwrite: "prompt"
 artifact_admin_user: "admin"
 artifact_admin_password: ""   # via -e (or vault if enabled); never commit a real value
 artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus/Squid
-artifact_tls_key: ""
 artifact_min_free_gb: 100      # recommendation only (printed, never enforced)
 artifact_upstreams:            # taught in post-deploy guide; grows during project
   - name: dockerhub
@@ -101,7 +104,6 @@ artifact_offline_dir: ""       # offline: local dir (on controller) holding <man
 artifact_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
 # Container Runtime Prep (any container host) — os-prep-container-runtime.yml
 container_runtime: "prompt"          # prompt|docker|podman (default prompt; preset to skip asking)
-container_version: ""                # empty = distro default; override e.g. docker-ce pin handling is manual
 container_data_root: ""              # empty = distro default (/var/lib/docker|podman under /workspace/projects override when set)
 container_bridge_network: "172.31.0.1/24"  # Docker bip gateway (empty = Docker default)
 container_bridge_subnet: ""          # fixed-cidr (empty = derive from pool)
@@ -136,8 +138,6 @@ harbor_data_volume: "/workspace/projects/harbor/data"
 harbor_admin_password: "{{ artifact_admin_password }}"
 harbor_db_password: ""       # via -e/vault-if-enabled
 harbor_redis_password: "" # via -e/vault-if-enabled
-harbor_enable_clair: true
-harbor_unsupported_ua: "docker-client"
 # Advanced Harbor
 harbor_auth_mode: "database_auth"        # database_auth|ldap_auth|oidc_auth
 harbor_ldap_url: ""

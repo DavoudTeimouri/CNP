@@ -1,5 +1,8 @@
 ---
-# Operation Server only. Add target servers as you prepare them (Step 0).
+# Inventory: which hosts exist + what role each plays (groups = roles).
+# Description: Operation Server (local) plus one group per host role. Playbooks declare
+#   hosts: all — YOU scope every run with -l <host>|<group>. Full usage: README.md
+#   section 'Inventory and host roles'. Add target servers as you prepare them.
 all:
   children:
     operation_server:

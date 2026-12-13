@@ -1,5 +1,10 @@
-# Per-role sysctl — Artifact Repository Manager host (Harbor/Nexus/Squid target)
-# Applied ONLY by os-prep-artifact-repository.yml. Common prep applies NO sysctl.
+# Artifact-repository role sysctl (Step 1 target host).
+# Description: Non-default kernel deltas this role genuinely needs (bridge forwarding,
+#   ingress backlog, port range, overcommit/swap tuning). vm.max_map_count is NOT here:
+#   playbook applies 262144 only-if-low (never lowers higher distro defaults).
+# Usage: loaded only by ops/ansible/os-prep-artifact-repository.yml via vars_files.
+# Notes: Common prep applies NO sysctl. Keep only evidence-based deltas; omit default-OK keys
+#   (somaxconn, tcp_tw_reuse, fs.file-max, fs.nr_open on modern distros).
 # Trimmed rule: keep ONLY keys whose distro default is insufficient for this role.
 # Removed as default-OK (modern kernels/distros Dec 2026 check):
 #   net.core.somaxconn (4096 default), net.ipv4.tcp_max_syn_backlog scales with RAM,

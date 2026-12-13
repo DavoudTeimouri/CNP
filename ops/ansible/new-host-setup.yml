@@ -1,15 +1,13 @@
 ---
-# Role-specific setup tasks for new host / new role onboarding.
-# Included by os-prep.yml when os_prep_new_host_setup: true and os_prep_new_host_role is set.
-#
-# Usage:
-#   ansible-playbook -i inventory.yml ops/ansible/os-prep.yml \
-#     -e os_prep_new_host_setup=true -e os_prep_new_host_role=worker
-#
-# Per-role packages/services in vars/main.yml; sysctl in sysctl/<role>.yml:
-#   os_prep_role_packages: { artifact-repository: [] }
-#   os_prep_role_services_enable: { artifact-repository: [] }
-#   sysctl/artifact-repository.yml -> artifact_sysctl: { ... } (loaded below)
+# New-Host Role Setup (include file — not a standalone playbook).
+# Description: Generic onboarding tasks included by os-prep-common.yml when
+#   os_prep_new_host_setup=true: installs os_prep_role_packages[<role>], enables
+#   os_prep_role_services_enable[<role>], loads + applies sysctl/<role>.yml.
+# Usage (from Operation Server, always scope with -l <host>|<group>):
+#   ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep.yml \
+#     -e os_prep_new_host_setup=true -e os_prep_new_host_role=<role>
+# Notes: Prefer a dedicated os-prep-<role>.yml wrapper for real roles (explicit order).
+#   This generic path exists for ad-hoc/future roles without a wrapper yet.
 
 - name: New host - set role fact
   ansible.builtin.set_fact:

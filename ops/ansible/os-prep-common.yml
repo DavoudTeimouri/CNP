@@ -1,4 +1,13 @@
 ---
+# Common OS Preparation (all roles, all hosts).
+# Description: Role-agnostic baseline applied to EVERY host (Operation Server and targets):
+#   optional OS/kernel updates, base + role packages/services, chrony NTP-only edit, service
+#   disables, SELinux disable (RedHat), swap off, SSH compatibility report (read-only).
+#   Applies NO sysctl — each role owns sysctl/<role>.yml via its wrapper.
+# Usage: do NOT run standalone on targets directly; role wrappers import it (common first).
+#   Direct run is only for the Operation Server itself: os-prep.yml imports this file.
+# Notes: hosts: all by design — scope every run with -l <host>|<group>. Every task registers
+#   its result and logs it; os_prep_fail_fast stops on first failure when true.
 - name: Common Operating System Preparation (all roles)
   hosts: all
   become: yes
@@ -50,7 +59,7 @@
         - os_prep_update_os | bool
         - ansible_os_family == 'Debian'
         - (os_prep_update_exclude | default([]) | length) > 0
-      register: os_pkg_facts
+      register: os_pkg_facts  # populates ansible_facts.packages for the next task (register name itself unused)
 
     - name: OS Update - upgrade installed-minus-excluded (Debian-family)
       ansible.builtin.apt:
@@ -248,7 +257,6 @@
         - os_prep_time_manage | bool
         - chrony_conf_exists.stat.exists | default(false)
         - chrony_block_present.rc | default(1) != 0
-      register: chrony_backup_result
       failed_when: false
 
     - name: Time reference - remove managed NTP block (rebuilt below; handles server-list changes)
@@ -298,7 +306,6 @@
         - os_prep_time_manage | bool
         - (chrony_sources_files.files | default([]) | length) > 0
         - (chrony_block_present.rc | default(1)) != 0
-      register: chrony_sources_backup
       failed_when: false
 
     - name: Time reference - disable distro .sources pools so managed block wins (Debian-family)
@@ -434,7 +441,6 @@
         state: unmounted
       loop: "{{ os_prep_swap_mounts }}"
       when: os_prep_swap_off | bool
-      register: swap_unmount_result
       failed_when: false
 
     - name: Check if fstab already has swap line commented
@@ -518,7 +524,6 @@
       when:
         - os_prep_swap_off | bool
         - (active_swap_units.stdout_lines | default([]) | length) > 0
-      register: swap_units_result
       ignore_errors: yes
       failed_when: false
 

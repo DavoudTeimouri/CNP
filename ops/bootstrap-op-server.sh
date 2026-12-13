@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
-# Operation Server Bootstrap Script
-# Run as root (default user: sudo su -) on a fresh VM before any Ansible playbook exists.
-# No extra user is created. This prepares the control node so it can run Ansible playbooks for target nodes.
-#
-# Usage: sudo su - && bash ops/bootstrap-op-server.sh
+# Operation Server Bootstrap Script (Step 0).
+# Description: Turns a fresh VM into the Ansible control node BEFORE any playbook exists:
+#   detects OS, preflight-checks required repositories (stops before installing if unreachable),
+#   installs base packages + pinned Ansible, creates /workspace layout, root SSH key, optional
+#   vault file, SSH compatibility check (read-only), clones this repo, verifies tools.
+#   Runs as root via `sudo su -`; creates NO extra user.
+# Usage:
+#   sudo su - && bash ops/bootstrap-op-server.sh
+#   USE_VAULT=yes bash ops/bootstrap-op-server.sh            # also create /workspace/.vault_pass
+#   PKG_SOURCE=internal INTERNAL_MIRROR_URL=<mirror> bash ops/bootstrap-op-server.sh
+# Notes: 11 logged steps (TOTAL_STEPS must equal log_step count). Re-runs are safe: existing
+#   clone/key are kept, config overwrites prompt/backup first. Log: /var/log/op-server-bootstrap.log.
+#   Full detail: docs/step-0-operation-server.md.
 
 set -euo pipefail
 

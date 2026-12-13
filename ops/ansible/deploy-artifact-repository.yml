@@ -1,11 +1,14 @@
 ---
-# Step 1: Internal Repository / Artifact Repository Manager
-# Choose: harbor (recommended) | nexus | squid | skip.
-# Usage:
-#   ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
-#     (add --vault-password-file /workspace/.vault_pass ONLY if you enabled vault secrets; default: run as root/sudoer, no flag)
-#   # preset choice + versions (no prompt):
-#   ansible-playbook ... -e artifact_manager=harbor -e harbor_version=latest
+# Artifact Repository Manager — Deploy (Step 1).
+# Description: Deploys ONE manager on its prepared target host via Docker Compose: Harbor
+#   (recommended), Nexus, Squid proxy package, or skip (installs nothing, logs conventions).
+#   Online pulls user-chosen-version images, or offline `docker/podman load` from a tarball
+#   exported on a connected machine (first install before any registry exists).
+# Usage (from Operation Server, always scope with -l <host>|<group>):
+#   ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml
+#   ansible-playbook ... -e artifact_manager=harbor -e harbor_version=latest -e artifact_admin_password=... -e harbor_db_password=...
+# Notes: Container runtime must already exist (os-prep-container-runtime.yml). All data/config/
+#   logs live under /workspace/projects/<manager>/ on THAT host as host bind-mounts.
 
 - name: Deploy Internal Repository / Artifact Repository Manager
   hosts: all
@@ -117,7 +120,6 @@
           credentials via -e/vault-if-enabled (artifact_admin_user={{ artifact_admin_user }}).
           Nothing installed. Re-run with -e artifact_manager=harbor|nexus|squid to deploy.
       when: artifact_manager_effective == 'skip'
-      register: artifact_skip_result
       failed_when: false
 
     - name: Artifact - end play when skipped
@@ -140,7 +142,6 @@
       ansible.builtin.setup:
         gather_subset:
           - hardware
-      register: artifact_facts_result
       failed_when: false
 
     - name: LOG - Artifact disk recommendation (not enforced)
@@ -318,7 +319,6 @@
         - artifact_image_source_effective == 'offline'
         - (artifact_offline_load_result.rc | default(1)) != 0
         - os_prep_fail_fast | bool
-      register: artifact_offline_fail_result
       failed_when: false
 
     # ----- Harbor -----

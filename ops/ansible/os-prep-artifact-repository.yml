@@ -1,13 +1,12 @@
 ---
-# Artifact Repository Manager role — OS preparation (Step 1 target host)
-# Usage (from Operation Server):
-#   ansible-playbook -i inventory.yml ops/ansible/os-prep-artifact-repository.yml \
-#     (add --vault-password-file /workspace/.vault_pass ONLY if you enabled vault secrets; default: run as root/sudoer, no flag)
-# Order: common prep -> container runtime (INFRASTRUCTURE, not a role:
-#   os-prep-container-runtime.yml docker|podman + sysctl/container-runtime.yml)
-#   -> artifact-repository role extras (sysctl/artifact-repository.yml).
-# The artifact HOST's role is artifact-repository; it merely NEEDS a runtime.
-# Add future roles as os-prep-<role>.yml wrappers; never put role logic in common.
+# Artifact Repository Manager — Role OS Preparation (Step 1 target host).
+# Description: Full prep pipeline for the artifact-repository host in dependency order:
+#   common baseline -> container runtime infrastructure (Docker/Podman + its sysctl) ->
+#   artifact-repository role extras (role packages/services + sysctl/artifact-repository.yml).
+# Usage (from Operation Server, always scope with -l <host>|<group>):
+#   ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/os-prep-artifact-repository.yml
+# Notes: The host's ROLE is artifact-repository; it merely NEEDS a runtime (infrastructure,
+#   not a role). Add future roles as os-prep-<role>.yml wrappers; never put role logic in common.
 
 - name: Common OS preparation (all roles)
   ansible.builtin.import_playbook: os-prep-common.yml
@@ -102,7 +101,6 @@
         state: present
         reload: yes
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
-      register: artifact_maxmap_result
       failed_when: false
 
     - name: LOG - Artifact-repository role prep end

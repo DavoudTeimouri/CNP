@@ -1,5 +1,7 @@
 # Documentation
 
+<!-- Index of step guides. Main guide: ../README.md (short). Each step has its own full-detail file below. -->
+
 Main guide: [README.md](../README.md)
 
 | Step | Document |

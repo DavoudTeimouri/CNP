@@ -1,5 +1,7 @@
 # Container Runtime Preparation (infrastructure, not a role)
 
+<!-- Container runtime guide. Description/usage live in README.md; this file is the full detail for this step. -->
+
 Any host that runs containers gets its runtime prepared **before** deploying workloads — Docker or Podman, chosen by you, customized by vars. This is **infrastructure every container host needs**, not a host role: an artifact-repository host's *role* is artifact-repository, it merely *needs* a runtime (wrappers import this playbook). Runs from the Operation Server; role wrappers import common prep first, then this file (`os-prep-artifact-repository.yml` already does common → runtime → role extras).
 
 ## Choose a runtime
