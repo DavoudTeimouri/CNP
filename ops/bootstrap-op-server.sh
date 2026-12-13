@@ -176,7 +176,7 @@ case "$OS_ID" in
 esac
 
 # 3. Install Ansible via pip (system-wide, latest stable)
-pip3 install 'ansible-core==2.17.4' 'ansible==10.6.0'
+pip3 install --break-system-packages 'ansible-core==2.17.4' 'ansible==10.6.0'
 
 # 4. Install Ansible Galaxy collections
 ansible-galaxy collection install community.general --force
