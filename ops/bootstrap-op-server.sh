@@ -222,7 +222,7 @@ esac
 
 # 4. Install Ansible via pip (system-wide, PEP 668 compat)
 log_step "Installing Ansible"
-run_cmd "Upgrading pip" pip3 install --upgrade pip --break-system-packages
+# No pip self-upgrade: Debian/Ubuntu system pip has no RECORD file, pip cannot uninstall/upgrade itself (uninstall-no-record-file).
 run_cmd "Installing ansible-core" pip3 install 'ansible-core==2.17.4' --break-system-packages
 run_cmd "Installing ansible" pip3 install 'ansible==10.6.0' --break-system-packages
 
