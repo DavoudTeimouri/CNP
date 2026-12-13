@@ -8,7 +8,7 @@ steps come later, built on this base.
 See [operation-server.md](operation-server.md). Short version:
 
 ```bash
-sudo su - && bash ops/bootstrap-op-server.sh   # asks: Internet or internal repo?
+sudo su - && bash ops/bootstrap-op-server.sh   # checks required repos first, stops if unavailable
 echo 'YOUR_VAULT_PASSWORD' > /workspace/.vault_pass
 chmod 600 /workspace/.vault_pass
 cd /workspace/ansible

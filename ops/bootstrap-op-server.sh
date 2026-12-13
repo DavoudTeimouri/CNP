@@ -37,7 +37,7 @@ else
 fi
 
 STEP=0
-TOTAL_STEPS=12
+TOTAL_STEPS=10
 ERRORS=0
 WARNINGS=0
 START_TIME=$(date +%s)
@@ -161,28 +161,71 @@ fi
 
 log_info "Detected: ${OS_PRETTY}"
 
-# 2. Choose package source (Internet or internal repository)
-log_step "Choosing package source"
-PKG_SOURCE="${PKG_SOURCE:-}"
-if [[ -z "$PKG_SOURCE" ]]; then
-  if [[ -t 0 ]]; then
-    read -r -p "Package source: [1] Internet (default repos) [2] Internal repository [1]: " PKG_CHOICE
-    case "${PKG_CHOICE:-1}" in
-      2) PKG_SOURCE=internal ;;
-      *) PKG_SOURCE=internet ;;
-    esac
-  else
-    PKG_SOURCE=internet
+# 2. Show and check required repositories + configuration (stop before installing if unavailable)
+log_step "Checking required repositories"
+# No interactive choice: source is preset via env (default: internet/default repos).
+PKG_SOURCE="${PKG_SOURCE:-internet}"
+INTERNAL_MIRROR_URL="${INTERNAL_MIRROR_URL:-}"
+
+case "$OS_ID" in
+  ubuntu*) OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-https://archive.ubuntu.com/ubuntu/}" ;;
+  debian) OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-https://deb.debian.org/debian/}" ;;
+  rhel|rocky|almalinux|centos|fedora|ol)
+    if [[ "$PKG_SOURCE" == "internal" ]]; then
+      OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-}"
+    else
+      OS_REPO_CHECK_URL="$(grep -rhoE 'https?://[^/[:space:]"]+' /etc/yum.repos.d/*.repo 2>/dev/null | head -n1 || true)"
+    fi
+    ;;
+  *) OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-}" ;;
+esac
+
+PYPI_INDEX_URL="https://pypi.org/simple/"
+GITHUB_REPO_URL="https://github.com/DavoudTeimouri/CNP.git"
+CLONE_NEEDED="yes"
+[[ -d /workspace/ansible/.git ]] && CLONE_NEEDED="no"
+
+check_repo() {
+  local label="$1" url="$2"
+  if [[ -z "$url" ]]; then
+    log_warn "Repository check skipped (no URL found): ${label}"
+    return 0
   fi
+  log_info "  ${label}: ${url}"
+  if curl -fsI -m 10 -o /dev/null "$url"; then
+    log_success "  reachable: ${label}"
+    return 0
+  else
+    log_failure "  UNREACHABLE: ${label} (${url})"
+    return 1
+  fi
+}
+
+log_info "Configuration (checked before any install):"
+log_info "  OS: ${OS_PRETTY} (${OS_ID})"
+log_info "  Package source: ${PKG_SOURCE}${INTERNAL_MIRROR_URL:+ (${INTERNAL_MIRROR_URL})}"
+log_info "  Workspace: /workspace (vault_pass: $([[ -f /workspace/.vault_pass ]] && echo exists-will-prompt-before-overwrite || echo not-found), repo clone: $([[ -d /workspace/ansible/.git ]] && echo already-present-will-skip || echo needed))"
+log_info "  Root SSH key: $([[ -f /root/.ssh/id_ed25519 ]] && echo exists-will-keep || echo will-generate)"
+log_info "Required repositories:"
+
+REPO_FAIL=0
+check_repo "OS package repository" "$OS_REPO_CHECK_URL" || REPO_FAIL=$((REPO_FAIL+1))
+check_repo "PyPI (Ansible)" "$PYPI_INDEX_URL" || REPO_FAIL=$((REPO_FAIL+1))
+if [[ "$CLONE_NEEDED" == "yes" ]]; then
+  check_repo "GitHub (repo clone)" "$GITHUB_REPO_URL" || REPO_FAIL=$((REPO_FAIL+1))
+else
+  log_info "  GitHub (repo clone): skipped, /workspace/ansible already cloned"
 fi
 
-INTERNAL_MIRROR_URL="${INTERNAL_MIRROR_URL:-}"
+if [[ $REPO_FAIL -gt 0 ]]; then
+  log_error "${REPO_FAIL} required repositor(ies) unreachable. Fix network/proxy, or preset PKG_SOURCE=internal INTERNAL_MIRROR_URL=<mirror>. Nothing was installed."
+  exit 1
+fi
+
+# Only after checks pass: configure internal mirror if preset.
 if [[ "$PKG_SOURCE" == "internal" ]]; then
-  if [[ -z "$INTERNAL_MIRROR_URL" && -t 0 ]]; then
-    read -r -p "Internal repository base URL (e.g. http://nexus.example.com/repository): " INTERNAL_MIRROR_URL
-  fi
   if [[ -z "$INTERNAL_MIRROR_URL" ]]; then
-    log_error "Internal source selected but INTERNAL_MIRROR_URL is empty. Set it and re-run."
+    log_error "Internal source selected but INTERNAL_MIRROR_URL is empty. Nothing was installed."
     exit 1
   fi
   case "$OS_ID" in
@@ -200,19 +243,19 @@ else
   log_info "Package source: Internet (default ${OS_ID} repositories)"
 fi
 
-# 3. Install base packages (from chosen source)
+# 3. Install base packages (from checked source)
 log_step "Installing base packages"
 case "$OS_ID" in
   ubuntu|debian)
     run_cmd "apt-get update" apt-get update -y
     run_cmd "Install base packages" apt-get install -y \
       python3 python3-pip python3-venv git vim tmux htop curl wget jq \
-      bash-completion sudo squid yq nginx podman
+      bash-completion sudo yq
     ;;
   rhel|rocky|almalinux|centos|fedora|ol)
     run_cmd "Install base packages" dnf install -y \
       python3 python3-pip git vim tmux htop curl wget jq bash-completion \
-      sudo squid yq nginx podman
+      sudo yq
     ;;
   *)
     log_error "Unsupported OS: ${OS_ID}"
@@ -226,23 +269,17 @@ log_step "Installing Ansible"
 run_cmd "Installing ansible-core" pip3 install 'ansible-core==2.17.4' --break-system-packages
 run_cmd "Installing ansible" pip3 install 'ansible==10.6.0' --break-system-packages
 
-# 5. Install Ansible Galaxy collections
-log_step "Installing Ansible Galaxy collections"
-run_cmd "Install community.general" ansible-galaxy collection install community.general --force
+# No Galaxy install: collections used by playbooks (ansible.posix) ship with the ansible pip package.
 
-# 6. Create workspace directory structure
+# 5. Create workspace directory structure
 log_step "Creating workspace directory structure"
 mkdir -p /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups /workspace/scripts
 chown -R root:root /workspace
 chmod 755 /workspace /workspace/ansible /workspace/playbooks /workspace/inventory /workspace/backups /workspace/scripts
 
-# 7. Configure git for root user
-log_step "Configuring git for root user"
-git config --global user.name "Operations"
-git config --global user.email "root@localhost"
-git config --global init.defaultBranch main
+# No git identity/server configuration here: separate playbook later. Bootstrap only uses git clone.
 
-# 8. Setup root SSH key (generate if missing)
+# 6. Setup root SSH key (generate if missing)
 log_step "Setting up root SSH key"
 ROOT_SSH_DIR=/root/.ssh
 mkdir -p "$ROOT_SSH_DIR"
@@ -257,7 +294,7 @@ fi
 log_info "Root public key (distribute to target nodes):"
 log_raw "$(cat "${ROOT_SSH_DIR}/id_ed25519.pub")"
 
-# 9. Create vault password file
+# 7. Create vault password file
 log_step "Creating vault password file"
 VAULT_PASS_FILE=/workspace/.vault_pass
 if [[ -f "${VAULT_PASS_FILE}" ]]; then
@@ -276,7 +313,7 @@ fi
 chown root:root "$VAULT_PASS_FILE"
 chmod 600 "$VAULT_PASS_FILE"
 
-# 10. Harden SSH
+# 8. Harden SSH
 log_step "Hardening SSH"
 SSHD_CONFIG=/etc/ssh/sshd_config
 OVERWRITE_SSH="yes"
@@ -294,7 +331,7 @@ else
   log_info "SSH config left unchanged at ${SSHD_CONFIG}"
 fi
 
-# 11. Clone this repo (if not already present)
+# 9. Clone this repo (if not already present)
 log_step "Cloning repository"
 REPO_DIR=/workspace/ansible
 if [[ ! -d "$REPO_DIR/.git" ]]; then
@@ -304,7 +341,7 @@ else
   echo "Repository already cloned at $REPO_DIR."
 fi
 
-# 12. Verify all required tools are available
+# 10. Verify all required tools are available
 log_step "Verifying required tools"
 run_cmd "Verifying required tools" bash -c '
   for cmd in ansible-playbook ansible-galaxy pip3 yq curl wget jq git; do

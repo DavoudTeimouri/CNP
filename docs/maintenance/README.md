@@ -16,7 +16,6 @@ sudo su - && bash ops/bootstrap-op-server.sh
 
 ```bash
 pip3 install --upgrade 'ansible-core==2.17.4' 'ansible==10.6.0' --break-system-packages
-ansible-galaxy collection install community.general --force
 ```
 
 ### Backup / revert

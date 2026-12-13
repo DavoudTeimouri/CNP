@@ -44,7 +44,7 @@ Provision a VM matching `docs/deployment/operation-server.md`, then:
 sudo su -
 
 # Run bootstrap (installs Python, Ansible, sets up vault)
-bash ops/bootstrap-op-server.sh  # asks: Internet or internal repo?
+bash ops/bootstrap-op-server.sh  # checks required repos first, stops if unavailable
 
 # Replace the generated vault password with your own
 echo 'YOUR_ACTUAL_VAULT_PASSWORD' > /workspace/.vault_pass
@@ -100,8 +100,13 @@ All playbooks follow unified framework:
 
 ## Package Source
 
-Packages installed from default OS repositories (apt/dnf). Set `http_proxy`/`https_proxy` if behind a firewall.
+Bootstrap shows required repositories (OS apt/dnf, PyPI, GitHub when clone needed) and checks them **before** installing anything; if any required repo is unreachable it stops and installs nothing. Default = Internet/default repositories. Preset an internal OS mirror without prompting:
 
+```bash
+PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/
+```
+
+Container runtime, reverse proxy, Galaxy collections, and Git configuration are **not** in bootstrap — separate playbooks later. Details: `docs/deployment/operation-server.md`.
 ## Next Steps (after Operation Server ready)
 
 Use operation server to prepare target nodes by role:
