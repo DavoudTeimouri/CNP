@@ -25,6 +25,8 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 - Root access on operation server via `sudo su -` (no extra user created)
 - Reachable repositories on operation server — checked by bootstrap preflight before installing; Internet/default repos unless `PKG_SOURCE=internal` preset (see [Required repositories](docs/step-0-operation-server.md#required-repositories-checked-before-anything-installs))
 
+> **Backup/snapshot first — your risk, your server.** This guide puts every control it reasonably can in place: preflight checks before installs, prompts before overwrites, timestamped backups of edited configs, `--check --diff` previews, and per-task logging with optional fail-fast. Those controls reduce mistakes; they do **not** make a run safe on an unknown server. **You must know the current state of each target server yourself** (existing packages, services, ports, disks, configs, local changes) before running anything against it. If a playbook change conflicts with something already on that server, resolving that conflict is your responsibility and your risk. **Take a full backup or VM snapshot of every server before the first change** (and before any re-run that changes more than dry-run/`--check` shows). If you cannot snapshot or back up a server, do not run playbooks against it yet — verify with `--check --diff` first and review every reported change.
+
 ## Steps
 <!-- Section: Steps -->
 
