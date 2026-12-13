@@ -142,6 +142,19 @@ services:
       - log
       - registry
       - postgres
+{% if (harbor_core_cpu_limit | default('') | length) > 0 or (harbor_core_mem_limit | default('') | length) > 0 %}
+    deploy:
+      resources:
+        limits:
+{% if (harbor_core_cpu_limit | default('') | length) > 0 %}
+          cpus: "{{ harbor_core_cpu_limit }}"
+{% endif %}
+{% if (harbor_core_mem_limit | default('') | length) > 0 %}
+          memory: {{ harbor_core_mem_limit }}
+{% endif %}
+        reservations:
+          memory: 512M
+{% endif %}
     logging:
       driver: "json-file"
       options:
@@ -158,6 +171,7 @@ services:
       - JOBSERVICE_SECRET={{ harbor_db_password }}
       - ADMIRAL_URL=
       - JOB_LOG_MAX_SIZE={{ harbor_log_max_size }}
+      - WORKER_POOL_SIZE={{ harbor_jobservice_workers | default(10) }}
     volumes:
       - {{ harbor_data_volume }}/jobservice:/var/log/jobs/:rw
       - {{ harbor_data_volume }}/jobservice/data:/var/log/jobs/data:rw

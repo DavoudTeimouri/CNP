@@ -102,6 +102,20 @@ artifact_upstreams:            # taught in post-deploy guide; grows during proje
 artifact_image_source: "auto"  # auto|online|offline — how manager images reach the target (see below)
 artifact_offline_dir: ""       # offline: local dir (on controller) holding <manager>-<version>.tar; empty = {{ artifact_data_root }}/<manager>/images
 artifact_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
+# Resource recommendations (informational — printed at deploy, never enforced):
+#   Harbor (vendor): min 2 CPU/4GB/40GB, recommended 4 CPU/8GB/160GB.
+#   Nexus (Sonatype XS profile): 4 vCPU/16GB per node; heap+direct <= 2/3 host RAM.
+#   Disk recommendation stays artifact_min_free_gb above (default 100GB).
+artifact_recommended_cpu: "4"    # informational only (printed in deploy LOG)
+artifact_recommended_mem_gb: 8   # informational only (printed in deploy LOG)
+# Compose resource caps (deploy.resources): empty string = no cap rendered (unlimited).
+# Set any of these to enforce per-service limits on small/shared hosts.
+harbor_core_cpu_limit: ""        # e.g. "2.0"
+harbor_core_mem_limit: ""        # e.g. "2G" (empty = unlimited; reservation below still applies)
+harbor_jobservice_workers: 10    # Harbor jobservice worker pool (validated 1..100 by playbook assert)
+nexus_cpu_limit: ""              # e.g. "4.0" (empty = unlimited)
+nexus_mem_limit: ""              # e.g. "12G" (empty = unlimited; heap vars below are the real budget)
+nexus_nofile_limit: 65536        # container ulimit nofile (soft=hard)
 # Container Runtime Prep (any container host) — os-prep-container-runtime.yml
 container_runtime: "prompt"          # prompt|docker|podman (default prompt; preset to skip asking)
 container_data_root: ""              # empty = distro default (/var/lib/docker|podman under /workspace/projects override when set)
@@ -163,9 +177,9 @@ nexus_version: "latest"
 nexus_docker_hosted_port: 5000
 nexus_docker_proxy_port: 5001
 # Advanced Nexus
-nexus_heap_min: "2703m"
-nexus_heap_max: "2703m"
-nexus_direct_memory: "2703m"
+nexus_heap_min: "4g"           # Sonatype: -Xms must equal -Xmx; 4g = 50% of 8GB RAM profile
+nexus_heap_max: "4g"
+nexus_direct_memory: "2g"        # Sonatype PostgreSQL profile: direct = 25% of host RAM
 nexus_extra_opts: ""
 nexus_extra_ports: []        # additional host ports to publish 1:1
 # nexus_anonymous_pull / blobstore / allow_http: set in Nexus UI/API (not compose env)

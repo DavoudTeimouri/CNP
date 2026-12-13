@@ -18,8 +18,8 @@ Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml` — full candidate set:
 
 - **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_admin_user`/`artifact_admin_password` (via `-e`/vault-if-enabled), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
-- **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, quotas/scan policy vars
-- **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory`, `nexus_extra_opts`/`nexus_extra_ports`, `nexus_anonymous_pull`, `nexus_blobstore_dir`, `nexus_allow_http`, docker ports
+- **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_csrf_key`, `harbor_jobservice_workers`, `harbor_core_cpu_limit`/`harbor_core_mem_limit`, quotas/scan policy vars
+- **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory` (Sonatype: `-Xms`=`-Xmx`, heap+direct ≤ ⅔ host RAM), `nexus_cpu_limit`/`nexus_mem_limit`/`nexus_nofile_limit`, `nexus_extra_opts`/`nexus_extra_ports`, `nexus_anonymous_pull`, `nexus_blobstore_dir`, `nexus_allow_http`, docker ports
 - **Squid:** `squid_http_port`/`squid_https_port`, `squid_cache_gb`/`squid_cache_mem_mb`, `squid_max_object_size`/`squid_min_object_size`, `squid_cache_l1`/`squid_cache_l2`, `squid_dns_servers`, `squid_forwarded_for`/`squid_via`, `squid_acls`, `squid_http_access_rules`, refresh patterns
 
 ## Prepare target OS
@@ -34,6 +34,18 @@ Role wrapper imports `os-prep-common.yml` first, then container-runtime infrastr
 Artifact-repository sysctl (trimmed to non-default values only): bridge/ip forwarding (`net.ipv4.ip_forward`, `bridge-nf-call-*`, default OFF) for container networking; ingress backlog/port-range for push/pull bursts; `vm.overcommit_memory=1`, `vm.swappiness=10` for DB/cache stability. `vm.max_map_count` applied only-if-low (floor 262144, never lowers higher defaults). Keys matching modern distro defaults (`somaxconn=4096`, `tcp_tw_reuse=2`, `fs.file-max`/`nr_open`, RAM-scaled `tcp_max_syn_backlog`) are intentionally omitted.
 
 Deploy playbook prints a disk **recommendation** (`artifact_min_free_gb`, default 100 GB — informational only, never blocks deploy), checks artifact ports free, and checks container runtime is present (does not install it ad hoc — prepare first with [Container Runtime Preparation](container-runtime.md): `os-prep-container-runtime.yml -e container_runtime=docker|podman` with your bridge/pool/mirrors/insecure registries).
+
+## Resource recommendations
+
+Informational only — printed at deploy start, never enforced (same model as disk). Enforce with Compose caps below only on small/shared hosts.
+
+| Manager | Minimum (vendor) | Recommended | Notes |
+|---------|------------------|-------------|-------|
+| Harbor | 2 CPU / 4 GB RAM / 40 GB disk | **4 CPU / 8 GB RAM / 160 GB disk** | Official Harbor prerequisites. Disk grows with images; `artifact_min_free_gb` (default 100 GB) is our printed recommendation. |
+| Nexus | 8 GB RAM host (4 GB heap + 2 GB direct) | **XS profile: 4 vCPU / 16 GB RAM per node** | Sonatype: allocate ≤ ⅔ host RAM to Nexus (heap + direct ≤ ⅔); `-Xms` must equal `-Xmx`. Our defaults (`4g`/`4g`/`2g`) fit the 8 GB profile — scale all three together for 16 GB+ hosts (e.g. `8g`/`8g`/`4g`). |
+| Squid | any (OS package) | 1 CPU / `squid_cache_mem_mb` RAM + `squid_cache_gb` disk | Cache size is the disk knob; no container limits apply. |
+
+**Compose caps (opt-in, empty = unlimited):** `harbor_core_cpu_limit`/`harbor_core_mem_limit` render `deploy.resources.limits` (+ 512M reservation) on Harbor `core` only — other Harbor services stay uncapped by default. `nexus_cpu_limit`/`nexus_mem_limit` render limits (+ 4G reservation) on the Nexus service; container memory limit must exceed heap+direct or the JVM is OOM-killed. `harbor_jobservice_workers` (default `10`, valid 1–100) sets Harbor's jobservice worker pool via `WORKER_POOL_SIZE`.
 
 ## Host layout and volumes
 

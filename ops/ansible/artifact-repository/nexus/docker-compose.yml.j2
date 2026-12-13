@@ -24,10 +24,23 @@ services:
       - "{{ port }}:{{ port }}"
 {% endfor %}
 {% endif %}
+{% if (nexus_cpu_limit | default('') | length) > 0 or (nexus_mem_limit | default('') | length) > 0 %}
+    deploy:
+      resources:
+        limits:
+{% if (nexus_cpu_limit | default('') | length) > 0 %}
+          cpus: "{{ nexus_cpu_limit }}"
+{% endif %}
+{% if (nexus_mem_limit | default('') | length) > 0 %}
+          memory: {{ nexus_mem_limit }}
+{% endif %}
+        reservations:
+          memory: 4G
+{% endif %}
     ulimits:
       nofile:
-        soft: 65536
-        hard: 65536
+        soft: {{ nexus_nofile_limit | default(65536) }}
+        hard: {{ nexus_nofile_limit | default(65536) }}
     logging:
       driver: "json-file"
       options:

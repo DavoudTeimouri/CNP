@@ -108,6 +108,12 @@
           harbor_version={{ harbor_version_effective }}; nexus_version={{ nexus_version_effective }};
           squid_http_port={{ squid_http_port }} squid_cache_gb={{ squid_cache_gb }};
           config_overwrite={{ artifact_config_overwrite }};
+          resources_recommended=cpu{{ artifact_recommended_cpu | default('4') }}/mem{{ artifact_recommended_mem_gb | default(8) }}GB
+          (Harbor vendor: 4CPU/8GB/160GB disc; Nexus Sonatype XS: 4vCPU/16GB, heap+direct<=2/3 RAM);
+          harbor_workers={{ harbor_jobservice_workers | default(10) }};
+          nexus_heap={{ nexus_heap_min }}/{{ nexus_heap_max }} direct={{ nexus_direct_memory }};
+          compose_limits harbor_core_cpu={{ harbor_core_cpu_limit | default('unlimited') }} mem={{ harbor_core_mem_limit | default('unlimited') }},
+          nexus_cpu={{ nexus_cpu_limit | default('unlimited') }} mem={{ nexus_mem_limit | default('unlimited') }};
           upstreams={{ artifact_upstreams | map(attribute='name') | join(',') }}
       when: os_prep_log_level in ['info', 'debug']
 
@@ -233,7 +239,7 @@
 
     - name: Artifact - prompt before overwrite
       ansible.builtin.pause:
-        prompt: "Config {{ artifact_compose_dir }}/{{ item.path | basename }} already exists. Overwrite? (yes/no): "
+        prompt: "Config {{ artifact_compose_dir }}/{{ item.item | default('docker-compose.yml') | basename }} already exists. Overwrite? (yes/no): "
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus', 'squid']
@@ -244,7 +250,7 @@
 
     - name: Artifact - default overwrite decisions for new files
       ansible.builtin.set_fact:
-        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ item.path | basename: 'yes' }) }}"
+        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item | default('docker-compose.yml')) | basename: 'yes' }) }}"
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus', 'squid']
@@ -254,7 +260,7 @@
 
     - name: Artifact - overwrite decisions from config var
       ansible.builtin.set_fact:
-        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ item.path | basename: artifact_config_overwrite }) }}"
+        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item | default('docker-compose.yml')) | basename: artifact_config_overwrite }) }}"
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus', 'squid']
@@ -264,7 +270,7 @@
 
     - name: Artifact - overwrite decisions from prompt answers
       ansible.builtin.set_fact:
-        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ item.path | basename: (item.user_input | default('no') | lower) }) }}"
+        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ ((item.item.item if item.item is mapping else item.item) | default('docker-compose.yml')) | basename: (item.user_input | default('no') | lower) }) }}"
       loop: "{{ artifact_conf_prompt.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus', 'squid']
@@ -322,6 +328,14 @@
       failed_when: false
 
     # ----- Harbor -----
+    - name: Harbor - validate worker count
+      ansible.builtin.assert:
+        that:
+          - (harbor_jobservice_workers | default(10) | int) >= 1
+          - (harbor_jobservice_workers | default(10) | int) <= 100
+        fail_msg: "harbor_jobservice_workers must be 1..100 (got '{{ harbor_jobservice_workers | default(10) }}')."
+      when: artifact_manager_effective == 'harbor'
+
     - name: Harbor - require admin/db passwords (via -e or vault)
       ansible.builtin.assert:
         that:
