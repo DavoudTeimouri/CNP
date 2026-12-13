@@ -128,7 +128,7 @@ Playbook asks (preset to skip asking with `-e registry_manager=...`):
 | 3 | Squid proxy only | Egress cache for offline targets; no registry |
 | 4 | Skip | Installs nothing; later steps use your existing registry/Internet |
 
-All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml`: `registry_hostname`, ports, `registry_data_root`, `registry_min_free_gb`, `harbor_version`, `nexus_version`, `squid_http_port`, `squid_cache_gb`, `registry_config_overwrite`, `registry_upstreams`, TLS cert/key paths, admin credentials (vault only).
+All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/main.yml`: `registry_hostname`, ports, `registry_data_root`, `registry_min_free_gb`, `harbor_version`, `nexus_version`, `squid_http_port`, `squid_cache_gb`, `registry_config_overwrite`, `registry_upstreams`, `registry_image_source`, `registry_offline_dir`/`registry_offline_tar`, TLS cert/key paths, admin credentials (vault only).
 
 ### Prepare target OS
 
@@ -155,6 +155,15 @@ ansible-playbook -i inventory.yml -l <registry-host> ops/ansible/deploy-registry
 
 Images are **pinned, never floating `latest` by default** — defaults recommend latest stable at authoring time (`harbor_version=2.13.2`, `nexus_version=3.70.1`); set your own with `-e`. Compose files are templated to `{{ registry_data_root }}/<manager>/`, existing files prompt before overwrite (same framework as `os-prep.yml`).
 
+**Path rule (mandatory):** all files, directories, and container volumes for a project live under `/workspace/projects/<project-name>/` — e.g. Nexus data at `/workspace/projects/nexus/data/`, Harbor at `/workspace/projects/harbor/`, Squid cache at `/workspace/projects/squid/squid-cache/`. `registry_data_root` defaults to `/workspace/projects`; don't point it elsewhere.
+
+**First install without a registry (chicken-and-egg):** the manager's own images must come from somewhere before any registry exists. Two supported ways:
+
+- **Online (default `registry_image_source=auto`):** target pulls pinned images from Docker Hub directly. Works when the target has Internet (or a Squid/apt proxy path) — no registry needed yet.
+- **Offline tarball:** on any connected machine, export once: `docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'goharbor|sonatype') -o harbor-2.13.2.tar` (adjust name/version), copy the tar to the controller, then replay with `-e registry_image_source=offline` (tar under `{{ registry_data_root }}/<manager>/images/` or set `registry_offline_dir`/`registry_offline_tar`). Playbook `docker load`s it and renders `pull_policy: never`, so Compose never touches the network.
+
+If neither path works (no Internet, no tarball), the playbook logs exactly that and installs nothing usable — fix connectivity or supply the tar, then re-run. Squid choice needs no images (OS package), so it works offline from existing OS media/mirror.
+
 ### Use it
 
 - **Harbor:** login at `https://{{ registry_hostname }}`, create a project, add proxy-cache replication rules for upstreams in `registry_upstreams` (Docker Hub, Quay by default; list grows during the project), then `docker login`, tag, and push images.
@@ -179,6 +188,10 @@ Preflight prints OS, package source, workspace/vault/repo/key state before insta
 /workspace/
 ├── .vault_pass          # vault password, chmod 600, never committed
 ├── ansible/             # this repo clone
+├── projects/            # mandatory: every project's files/data/volumes
+│   ├── harbor/data/
+│   ├── nexus/data/
+│   └── squid/squid-cache/
 ├── playbooks/           # local playbooks
 ├── inventory/           # inventory files
 ├── backups/             # config backups / revert copies

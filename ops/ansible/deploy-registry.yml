@@ -45,6 +45,38 @@
         registry_compose_dir: "{{ registry_data_root }}/{{ registry_manager_effective }}"
       failed_when: false
 
+    - name: Registry - locate offline image tarball (controller side)
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ registry_offline_tar }}"
+        - "{{ registry_offline_dir | default(registry_data_root + '/' + registry_manager_effective + '/images', true) }}/{{ registry_manager_effective }}-{{ harbor_version if registry_manager_effective == 'harbor' else nexus_version }}.tar"
+      when:
+        - registry_manager_effective in ['harbor', 'nexus']
+        - registry_image_source in ['offline', 'auto']
+      delegate_to: localhost
+      register: registry_offline_stat
+      failed_when: false
+
+    - name: Registry - resolve image source
+      ansible.builtin.set_fact:
+        registry_image_source_effective: >-
+          {{ 'offline' if registry_image_source == 'offline'
+             else 'online' if registry_image_source == 'online'
+             else ('offline' if (registry_offline_stat.results | default([]) | selectattr('stat.exists') | list | length) > 0 else 'online') }}
+        registry_offline_tar_found: "{{ (registry_offline_stat.results | default([]) | selectattr('stat.exists') | map(attribute='item') | first) | default('') }}"
+      failed_when: false
+
+    - name: LOG - Image source (online pull vs offline tar)
+      ansible.builtin.debug:
+        msg: >-
+          Image source={{ registry_image_source_effective }};
+          offline_tar={{ registry_offline_tar_found | default('none') }};
+          chicken-and-egg: first manager install needs Internet OR a pre-exported tar
+          (docker save ... -o {{ registry_manager_effective }}-{{ harbor_version if registry_manager_effective == 'harbor' else nexus_version }}.tar
+          on a connected machine, copy to controller, replay with registry_image_source=offline)
+      when: registry_manager_effective in ['harbor', 'nexus']
+
     - name: LOG - Effective configuration (customize via -e or vars/main.yml)
       ansible.builtin.debug:
         msg: >-
@@ -239,6 +271,57 @@
       when:
         - registry_manager_effective in ['harbor', 'nexus', 'squid']
         - registry_config_overwrite == 'prompt'
+      failed_when: false
+
+    # ----- Offline images (first install without a registry yet) -----
+    - name: Registry - copy offline image tarball to target
+      ansible.builtin.copy:
+        src: "{{ registry_offline_tar_found }}"
+        dest: "{{ registry_compose_dir }}/{{ registry_offline_tar_found | basename }}"
+        mode: "0644"
+      when:
+        - registry_manager_effective in ['harbor', 'nexus']
+        - registry_image_source_effective == 'offline'
+        - registry_offline_tar_found | length > 0
+      register: registry_offline_copy_result
+      failed_when: false
+      changed_when: registry_offline_copy_result.changed
+
+    - name: LOG - Offline tarball copy result
+      ansible.builtin.debug:
+        msg: "Offline tarball copy: {{ 'changed' if (registry_offline_copy_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (registry_offline_copy_result.failed | default(false)) else '' }}"
+      when:
+        - registry_manager_effective in ['harbor', 'nexus']
+        - registry_image_source_effective == 'offline'
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: Registry - docker load offline images
+      ansible.builtin.command: "docker load -i {{ registry_compose_dir }}/{{ registry_offline_tar_found | basename }}"
+      when:
+        - registry_manager_effective in ['harbor', 'nexus']
+        - registry_image_source_effective == 'offline'
+        - registry_offline_copy_result is succeeded
+      register: registry_offline_load_result
+      failed_when: false
+      changed_when: registry_offline_load_result.rc == 0
+
+    - name: LOG - Offline docker load result
+      ansible.builtin.debug:
+        msg: "docker load: {{ 'ok' if registry_offline_load_result.rc == 0 else 'FAILED rc=' + (registry_offline_load_result.rc | string) + ' ' + (registry_offline_load_result.stderr | default('') | truncate(300)) }}"
+      when:
+        - registry_manager_effective in ['harbor', 'nexus']
+        - registry_image_source_effective == 'offline'
+        - os_prep_log_level in ['info', 'debug']
+
+    - name: Registry - fail fast on offline load failure
+      ansible.builtin.fail:
+        msg: "Offline docker load failed. Re-export tarball with matching pinned tags: docker save <images:{{ registry_manager_effective }} version> -o {{ registry_manager_effective }}-{{ harbor_version if registry_manager_effective == 'harbor' else nexus_version }}.tar"
+      when:
+        - registry_manager_effective in ['harbor', 'nexus']
+        - registry_image_source_effective == 'offline'
+        - registry_offline_load_result.rc != 0
+        - os_prep_fail_fast | bool
+      register: registry_offline_fail_result
       failed_when: false
 
     # ----- Harbor -----

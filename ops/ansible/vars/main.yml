@@ -81,7 +81,7 @@ registry_manager: "prompt"
 registry_hostname: "registry.example.com"
 registry_http_port: 80
 registry_https_port: 443
-registry_data_root: "/srv/registry"
+registry_data_root: "/workspace/projects"   # mandatory: all project data under /workspace/projects/<name>/
 registry_config_overwrite: "prompt"
 registry_admin_user: "admin"
 registry_admin_password: ""   # set in vault only (-e or vault.yml); never commit a real value
@@ -93,13 +93,16 @@ registry_upstreams:            # taught in post-deploy guide; grows during proje
     url: "https://registry-1.docker.io"
   - name: quay
     url: "https://quay.io"
+registry_image_source: "auto"  # auto|online|offline — how manager images reach the target (see below)
+registry_offline_dir: ""       # offline: local dir (on controller) holding <manager>-<version>.tar; empty = {{ registry_data_root }}/<manager>/images
+registry_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
 registry_runtime_packages:     # installed by deploy-registry.yml (not bootstrap)
   Debian: [docker.io, docker-compose-v2]
   RedHat: [docker, docker-compose-plugin]
 
 # Harbor (pinned; override with -e harbor_version=<x.y.z>)
 harbor_version: "2.13.2"
-harbor_data_volume: "/srv/registry/harbor/data"
+harbor_data_volume: "/workspace/projects/harbor/data"
 harbor_admin_password: "{{ registry_admin_password }}"
 harbor_db_password: ""       # vault only
 harbor_redis_password: "" # vault only

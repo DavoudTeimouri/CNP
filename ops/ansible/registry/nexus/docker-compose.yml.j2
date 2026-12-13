@@ -2,6 +2,7 @@
 services:
   nexus:
     image: sonatype/nexus3:{{ nexus_version }}
+    pull_policy: {{ 'never' if registry_image_source_effective is defined and registry_image_source_effective == 'offline' else 'missing' }}
     container_name: nexus
     restart: unless-stopped
     environment:
