@@ -140,12 +140,6 @@
       when: artifact_manager_effective not in ['harbor', 'nexus', 'skip']
       register: artifact_choice_result
 
-    - name: LOG - Artifact choice result
-      ansible.builtin.debug:
-        msg: "Artifact choice: {{ artifact_manager_effective }}{{ ' - FAILED' if artifact_choice_result.failed | default(false) else '' }}"
-      when: os_prep_log_level in ['info', 'debug']
-
-    # ----- Role recommendation (informational only — never blocks deploy) -----
     - name: Artifact - gather free disk space (recommendation only)
       ansible.builtin.setup:
         gather_subset:
@@ -229,13 +223,6 @@
       register: artifact_dirs_result
       changed_when: (artifact_dirs_result.changed | default(false))
 
-    - name: LOG - Artifact directories result
-      ansible.builtin.debug:
-        msg: "Artifact directories: {{ 'changed' if (artifact_dirs_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (artifact_dirs_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective in ['harbor', 'nexus']
-        - os_prep_log_level in ['info', 'debug']
-
     - name: Artifact - stat compose/config files
       ansible.builtin.stat:
         path: "{{ artifact_compose_dir }}/{{ item }}"
@@ -295,14 +282,6 @@
       register: artifact_offline_copy_result
       changed_when: artifact_offline_copy_result.changed | default(false)
 
-    - name: LOG - Offline tarball copy result
-      ansible.builtin.debug:
-        msg: "Offline tarball copy: {{ 'changed' if (artifact_offline_copy_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (artifact_offline_copy_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective in ['harbor', 'nexus']
-        - artifact_image_source_effective == 'offline'
-        - os_prep_log_level in ['info', 'debug']
-
     - name: Artifact - docker load offline images
       ansible.builtin.command: "{{ 'docker load -i ' if container_runtime | default('docker') == 'docker' else 'podman load -i ' }}{{ artifact_compose_dir }}/{{ artifact_offline_tar_found | basename }}"
       when:
@@ -312,14 +291,6 @@
       register: artifact_offline_load_result
       failed_when: false  # probe: custom fail task below always stops on rc!=0 with re-export instructions
       changed_when: (artifact_offline_load_result.rc | default(1)) == 0
-
-    - name: LOG - Offline docker load result
-      ansible.builtin.debug:
-        msg: "image load: {{ 'ok' if (artifact_offline_load_result.rc | default(1)) == 0 else 'FAILED rc=' + ((artifact_offline_load_result.rc | default(1)) | string) + ' ' + (artifact_offline_load_result.stderr | default('') | truncate(300)) }}"
-      when:
-        - artifact_manager_effective in ['harbor', 'nexus']
-        - artifact_image_source_effective == 'offline'
-        - os_prep_log_level in ['info', 'debug']
 
     - name: Artifact - fail fast on offline load failure
       ansible.builtin.fail:
@@ -351,13 +322,6 @@
       when: artifact_manager_effective == 'harbor'
       register: artifact_secrets_result
 
-    - name: LOG - Harbor secrets check result
-      ansible.builtin.debug:
-        msg: "Harbor secrets check: {{ 'ok' if artifact_secrets_result is succeeded else 'FAILED - set passwords via -e or vault' }}"
-      when:
-        - artifact_manager_effective == 'harbor'
-        - os_prep_log_level in ['info', 'debug']
-
     - name: Harbor - render docker-compose.yml
       ansible.builtin.template:
         src: artifact-repository/harbor/docker-compose.yml.j2
@@ -371,13 +335,6 @@
       register: harbor_compose_result
       changed_when: harbor_compose_result.changed | default(false)
 
-    - name: LOG - Harbor compose result
-      ansible.builtin.debug:
-        msg: "Harbor compose: {{ 'changed' if (harbor_compose_result.changed | default(false)) else 'ok/skipped' }}{ ' - FAILED' if (harbor_compose_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective == 'harbor'
-        - os_prep_log_level in ['info', 'debug']
-
     - name: Harbor - compose up
       ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
       args:
@@ -388,18 +345,6 @@
       register: harbor_up_result
       changed_when: (harbor_up_result.rc | default(1)) == 0
 
-    - name: LOG - Harbor up result
-      ansible.builtin.debug:
-        msg: "Harbor up: {{ 'ok' if (harbor_up_result.rc | default(1)) == 0 else 'FAILED rc=' + ((harbor_up_result.rc | default(1)) | string) + ' ' + (harbor_up_result.stderr | default('') | truncate(300)) }}"
-      when:
-        - artifact_manager_effective == 'harbor'
-        - os_prep_log_level in ['info', 'debug']
-
-    # ----- Nexus -----
-    # ----- Block: Nexus deploy -----
-    # Description: render single-service Compose (overwrite-gated), compose up (runtime-aware).
-    #   Heap/direct from nexus_* vars (Sonatype: -Xms=-Xmx, heap+direct <= 2/3 RAM);
-    #   CPU/mem limits opt-in via nexus_*_limit vars.
     - name: Nexus - render docker-compose.yml
       ansible.builtin.template:
         src: artifact-repository/nexus/docker-compose.yml.j2
@@ -413,13 +358,6 @@
       register: nexus_compose_result
       changed_when: nexus_compose_result.changed | default(false)
 
-    - name: LOG - Nexus compose result
-      ansible.builtin.debug:
-        msg: "Nexus compose: {{ 'changed' if (nexus_compose_result.changed | default(false)) else 'ok/skipped' }}{ ' - FAILED' if (nexus_compose_result.failed | default(false)) else '' }}"
-      when:
-        - artifact_manager_effective == 'nexus'
-        - os_prep_log_level in ['info', 'debug']
-
     - name: Nexus - compose up
       ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
       args:
@@ -430,18 +368,6 @@
       register: nexus_up_result
       changed_when: (nexus_up_result.rc | default(1)) == 0
 
-    - name: LOG - Nexus up result
-      ansible.builtin.debug:
-        msg: "Nexus up: {{ 'ok' if (nexus_up_result.rc | default(1)) == 0 else 'FAILED rc=' + ((nexus_up_result.rc | default(1)) | string) + ' ' + (nexus_up_result.stderr | default('') | truncate(300)) }}"
-      when:
-        - artifact_manager_effective == 'nexus'
-        - os_prep_log_level in ['info', 'debug']
-
-    # ----- Verify + teach -----
-    # ----- Block: Verify + teach -----
-    # Description: wait for HTTP port (Harbor 80/443 per vars, Nexus 8081), log ready/not-ready,
-    #   then print per-manager first-use instructions (projects/proxy-cache, docker repos,
-    #   proxy env/apt snippets) and the artifact_url conventions later steps consume.
     - name: Artifact - wait for manager
       ansible.builtin.wait_for:
         host: 127.0.0.1
@@ -476,9 +402,3 @@
           2) Enable anonymous pull if needed. 3) Push: docker login {{ artifact_hostname }}:{{ nexus_docker_hosted_port }}; docker push {{ artifact_hostname }}:{{ nexus_docker_hosted_port }}/<repo>/IMAGE:TAG.
           4) Later steps use artifact_url=http://{{ artifact_hostname }}:{{ nexus_docker_hosted_port }}, artifact_insecure=true.
       when: artifact_manager_effective == 'nexus'
-
-    - name: LOG - Playbook end
-      ansible.builtin.debug:
-        msg: "=== Artifact Repository Manager (Step 1) finished on {{ inventory_hostname }} (manager={{ artifact_manager_effective }}) ==="
-      run_once: true
-      delegate_to: localhost

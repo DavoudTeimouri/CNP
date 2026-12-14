@@ -86,16 +86,6 @@
       register: os_update_result_rhel
       changed_when: (os_update_result_rhel.changed | default(false))
 
-    - name: LOG - OS package update result
-      ansible.builtin.debug:
-        msg: "OS package update: {{ 'changed' if ((os_update_result.changed | default(false)) or (os_update_result_debian.changed | default(false)) or (os_update_result_rhel.changed | default(false))) else 'ok' }}{{ ' - FAILED' if ((os_update_result.failed | default(false)) or (os_update_result_debian.failed | default(false)) or (os_update_result_rhel.failed | default(false))) else '' }}"
-      when:
-        - os_prep_update_os | bool
-        - os_prep_log_level in ['info', 'debug']
-
-    # ----- Block: Kernel update (opt-in) -----
-    # Description: kernel-only upgrade (RHEL `kernel` / Debian `linux-generic`) when
-    #   os_prep_update_kernel=true; reboot only when os_prep_update_reboot=true AND changed.
     - name: OS Update - kernel update (RHEL-family)
       ansible.builtin.package:
         name: kernel
@@ -116,13 +106,6 @@
       register: kernel_update_debian
       changed_when: (kernel_update_debian.changed | default(false))
 
-    - name: LOG - Kernel update result
-      ansible.builtin.debug:
-        msg: "Kernel update: {{ 'changed' if ((kernel_update_rhel.changed | default(false)) or (kernel_update_debian.changed | default(false))) else 'ok' }}{{ ' - FAILED' if ((kernel_update_rhel.failed | default(false)) or (kernel_update_debian.failed | default(false))) else '' }}"
-      when:
-        - os_prep_update_kernel | bool
-        - os_prep_log_level in ['info', 'debug']
-
     - name: OS Update - reboot if kernel updated
       ansible.builtin.reboot:
         msg: "Rebooting after kernel update"
@@ -136,16 +119,6 @@
         - (kernel_update_rhel.changed | default(false)) or (kernel_update_debian.changed | default(false))
       register: reboot_result
 
-    - name: LOG - Reboot result
-      ansible.builtin.debug:
-        msg: "Reboot: {{ 'completed' if (reboot_result.changed | default(false)) else 'not needed' }}{{ ' - FAILED' if (reboot_result.failed | default(false)) else '' }}"
-      when:
-        - os_prep_update_reboot | bool
-        - os_prep_log_level in ['info', 'debug']
-
-    # ----- Block: Base packages -----
-    # Description: role-agnostic baseline from os_prep_base_packages (vars/common.yml).
-    #   Failure stops the play (no blanket suppression).
     - name: Install base packages
       ansible.builtin.package:
         name: "{{ os_prep_base_packages }}"
@@ -153,11 +126,6 @@
       when: os_prep_base_packages | length > 0
       register: base_packages_result
       changed_when: (base_packages_result.changed | default(false))
-
-    - name: LOG - Base packages result
-      ansible.builtin.debug:
-        msg: "Base packages: {{ 'changed' if (base_packages_result.changed | default(false)) else 'ok' }}{{ ' - failed' if (base_packages_result.failed | default(false)) else '' }}"
-      when: os_prep_log_level in ['info', 'debug']
 
     - name: Role-based packages - install role-specific packages
       ansible.builtin.package:
@@ -171,17 +139,6 @@
         - not (os_prep_new_host_setup | bool)
       register: role_packages_result
       changed_when: (role_packages_result.changed | default(false))
-
-    - name: LOG - Role packages result
-      ansible.builtin.debug:
-        msg: "Role packages ({{ role_name }}): {{ 'changed' if (role_packages_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (role_packages_result.failed | default(false)) else '' }}"
-      when:
-        - os_prep_role_packages is defined
-        - role_name is defined
-        - os_prep_role_packages[role_name] is defined
-        - os_prep_role_packages[role_name] | length > 0
-        - not (os_prep_new_host_setup | bool)
-        - os_prep_log_level in ['info', 'debug']
 
     - name: Role-based services - enable role-specific services
       ansible.builtin.systemd:
@@ -197,17 +154,6 @@
         - not (os_prep_new_host_setup | bool)
       register: role_services_result
       changed_when: (role_services_result.changed | default(false))
-
-    - name: LOG - Role services result
-      ansible.builtin.debug:
-        msg: "Role services ({{ role_name }}): {{ (role_services_result.results | default([])) | selectattr('changed') | list | length }} changed, {{ (role_services_result.results | default([])) | selectattr('failed') | list | length }} failed"
-      when:
-        - os_prep_role_services_enable is defined
-        - role_name is defined
-        - os_prep_role_services_enable[role_name] is defined
-        - os_prep_role_services_enable[role_name] | length > 0
-        - not (os_prep_new_host_setup | bool)
-        - os_prep_log_level in ['info', 'debug']
 
     - name: New host onboarding - run role-specific setup
       ansible.builtin.include_tasks: new-host-setup.yml
@@ -360,11 +306,6 @@
         - os_prep_time_manage | bool
         - os_prep_log_level in ['info', 'debug']
 
-    - name: LOG - Chrony result
-      ansible.builtin.debug:
-        msg: "Chrony: install={{ 'ok' if not (chrony_install.failed | default(false)) else 'failed' }}, config={{ 'changed' if (chrony_config.changed | default(false)) else 'ok' }}, service={{ 'ok' if not (chrony_service.failed | default(false)) else 'failed' }}"
-      when: os_prep_time_manage | bool and os_prep_log_level in ['info', 'debug']
-
     - name: Disable unnecessary services
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -409,15 +350,6 @@
       when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool
       register: selinux_result
 
-    - name: LOG - SELinux result
-      ansible.builtin.debug:
-        msg: "SELinux: {{ 'disabled' if (selinux_result.changed | default(false)) else 'already disabled' }}"
-      when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool and os_prep_log_level in ['info', 'debug']
-
-    # ----- Block: Swap off (all mechanisms) -----
-    # Description: swapoff now, unmount swap paths, comment fstab swap lines (prompt-gated),
-    #   mask systemd-swap + swap.target, stop/mask any active .swap units and zram generator.
-    #   Covers every way swap can come back on modern distros. Gated by os_prep_swap_off.
     - name: Disable swap - swapoff all
       ansible.builtin.command: swapoff -a
       when: os_prep_swap_off | bool
@@ -521,11 +453,6 @@
       register: zram_result
       ignore_errors: yes
 
-    - name: LOG - Swap handling summary
-      ansible.builtin.debug:
-        msg: "Swap handling: swapoff={{ 'ok' if not (swapoff_result.failed | default(false)) else 'failed' }}, fstab={{ 'ok' if not (fstab_result.failed | default(false)) else 'failed' }}, systemd-swap={{ 'masked' if (systemd_swap_result.changed | default(false)) else 'skipped' }}, swap.target={{ 'masked' if (swap_target_result.changed | default(false)) else 'skipped' }}, active_units={{ active_swap_units.stdout_lines | length }}, zram={{ 'masked' if (zram_result.changed | default(false)) else 'skipped' }}"
-      when: os_prep_swap_off | bool and os_prep_log_level in ['info', 'debug']
-
     - name: Warn for swap handling failures
       ansible.builtin.debug:
         msg: "WARNING: Swap handling had failures - check task output"
@@ -559,4 +486,3 @@
       ansible.builtin.systemd:
         name: "{{ os_prep_time_svc_effective }}"
         state: restarted
-

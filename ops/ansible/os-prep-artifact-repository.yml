@@ -45,11 +45,6 @@
         fail_msg: "os_prep_role_packages['artifact-repository'] missing in vars/common.yml"
       register: artifact_role_assert
 
-    - name: LOG - Artifact-repository role vars result
-      ansible.builtin.debug:
-        msg: "Artifact-repository role vars: {{ 'ok' if artifact_role_assert is succeeded else 'FAILED - check vars/common.yml' }}"
-      when: os_prep_log_level in ['info', 'debug']
-
     - name: Artifact-repository role - install role packages
       ansible.builtin.package:
         name: "{{ os_prep_role_packages.get('artifact-repository', []) }}"
@@ -57,11 +52,6 @@
       when: (os_prep_role_packages.get('artifact-repository', []) | length) > 0
       register: artifact_role_packages
       changed_when: artifact_role_packages.changed | default(false)
-
-    - name: LOG - Artifact-repository role packages result
-      ansible.builtin.debug:
-        msg: "Artifact-repository role packages: {{ 'changed' if (artifact_role_packages.changed | default(false)) else 'ok' }}{ ' - FAILED' if (artifact_role_packages.failed | default(false)) else '' }}"
-      when: os_prep_log_level in ['info', 'debug']
 
     - name: Artifact-repository role - enable role services
       ansible.builtin.systemd:
@@ -72,11 +62,6 @@
       when: (os_prep_role_services_enable.get('artifact-repository', []) | length) > 0
       register: artifact_role_services
       changed_when: (artifact_role_services.changed | default(false))
-
-    - name: LOG - Artifact-repository role services result
-      ansible.builtin.debug:
-        msg: "Artifact-repository role services: {{ (artifact_role_services.results | default([])) | selectattr('changed') | list | length }} changed, {{ (artifact_role_services.results | default([])) | selectattr('failed') | list | length }} failed"
-      when: os_prep_log_level in ['info', 'debug']
 
     - name: Artifact-repository role - apply role sysctl (sysctl/artifact-repository.yml)
       ansible.posix.sysctl:
@@ -90,11 +75,6 @@
       register: artifact_role_sysctl
       changed_when: (artifact_role_sysctl.changed | default(false))
 
-    - name: LOG - Artifact-repository role sysctl result
-      ansible.builtin.debug:
-        msg: "Artifact-repository role sysctl: {{ (artifact_role_sysctl.results | default([])) | selectattr('changed') | list | length }} changed, {{ (artifact_role_sysctl.results | default([])) | selectattr('failed') | list | length }} failed"
-      when: os_prep_log_level in ['info', 'debug']
-
     - name: Artifact-repository role - ensure vm.max_map_count floor (only-if-low, never lowers)
       ansible.builtin.sysctl:
         name: vm.max_map_count
@@ -103,9 +83,3 @@
         state: present
         reload: yes
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
-
-    - name: LOG - Artifact-repository role prep end
-      ansible.builtin.debug:
-        msg: "=== Artifact-repository role OS preparation finished on {{ inventory_hostname }} ==="
-      run_once: true
-      delegate_to: localhost

@@ -63,14 +63,6 @@
       when: container_runtime_effective not in ['docker', 'podman']
       register: container_choice_result
 
-    - name: LOG - Runtime choice result
-      ansible.builtin.debug:
-        msg: "Runtime choice: {{ container_runtime_effective }}{{ ' - FAILED' if container_choice_result.failed | default(false) else '' }}"
-      when: os_prep_log_level in ['info', 'debug']
-
-    # ----- Block: Runtime sysctl + max_map_count floor -----
-    # Description: apply sysctl/container-runtime.yml bridge/backlog/port-range deltas, then
-    #   vm.max_map_count=262144 only-if-low (never lowers higher distro defaults).
     - name: Container runtime - apply role sysctl (sysctl/container-runtime.yml)
       ansible.posix.sysctl:
         name: "{{ item.key }}"
@@ -82,11 +74,6 @@
       when: (container_sysctl | default({}) | length) > 0
       register: container_sysctl_result
       changed_when: (container_sysctl_result.changed | default(false))
-
-    - name: LOG - Runtime sysctl result
-      ansible.builtin.debug:
-        msg: "Runtime sysctl: {{ (container_sysctl_result.results | default([])) | selectattr('changed') | list | length }} changed, {{ (container_sysctl_result.results | default([])) | selectattr('failed') | list | length }} failed"
-      when: os_prep_log_level in ['info', 'debug']
 
     - name: Container runtime - ensure vm.max_map_count floor (only-if-low, never lowers)
       ansible.builtin.sysctl:
@@ -106,11 +93,6 @@
         state: present
       register: container_pkg_result
       changed_when: container_pkg_result.changed | default(false)
-
-    - name: LOG - Runtime packages result
-      ansible.builtin.debug:
-        msg: "Runtime packages ({{ container_runtime_effective }}): {{ 'changed' if (container_pkg_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_pkg_result.failed | default(false)) else '' }}"
-      when: os_prep_log_level in ['info', 'debug']
 
     - name: Container runtime - check compose present
       ansible.builtin.command: "{{ 'docker compose version' if container_runtime_effective == 'docker' else 'podman-compose --version' }}"
@@ -173,13 +155,6 @@
       changed_when: container_daemon_result.changed | default(false)
       notify: Restart docker
 
-    - name: LOG - Docker daemon.json result
-      ansible.builtin.debug:
-        msg: "Docker daemon.json: {{ 'changed' if (container_daemon_result.changed | default(false)) else 'ok/skipped' }}{ ' - FAILED' if (container_daemon_result.failed | default(false)) else '' }}"
-      when:
-        - container_runtime_effective == 'docker'
-        - os_prep_log_level in ['info', 'debug']
-
     - name: Docker - proxy drop-in for pulls
       ansible.builtin.file:
         path: /etc/systemd/system/docker.service.d
@@ -217,17 +192,6 @@
       register: container_docker_svc
       changed_when: (container_docker_svc.changed | default(false))
 
-    - name: LOG - Docker service result
-      ansible.builtin.debug:
-        msg: "Docker service: {{ 'changed' if (container_docker_svc.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_docker_svc.failed | default(false)) else '' }} — verify: docker info (mirrors/insecure/pools from daemon.json)"
-      when:
-        - container_runtime_effective == 'docker'
-        - os_prep_log_level in ['info', 'debug']
-
-    # ----- Podman config -----
-    # ----- Block: Podman configuration -----
-    # Description: /etc/containers dirs, registries.conf (stat -> prompt -> render with backup;
-    #   locations deduped, scheme stripped), containers.conf (log/DNS/backend), enable podman svc.
     - name: Podman - create config dirs
       ansible.builtin.file:
         path: "{{ item }}"
@@ -269,13 +233,6 @@
       register: container_reg_result
       changed_when: container_reg_result.changed | default(false)
 
-    - name: LOG - Podman registries.conf result
-      ansible.builtin.debug:
-        msg: "Podman registries.conf: {{ 'changed' if (container_reg_result.changed | default(false)) else 'ok/skipped' }}{ ' - FAILED' if (container_reg_result.failed | default(false)) else '' }}"
-      when:
-        - container_runtime_effective == 'podman'
-        - os_prep_log_level in ['info', 'debug']
-
     - name: Podman - render containers.conf
       ansible.builtin.template:
         src: container-runtime/podman-containers.conf.j2
@@ -298,27 +255,6 @@
       register: container_podman_svc
       changed_when: (container_podman_svc.changed | default(false))
 
-    - name: LOG - Podman service result
-      ansible.builtin.debug:
-        msg: "Podman service: {{ 'changed' if (container_podman_svc.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_podman_svc.failed | default(false)) else '' }} — note: rootless containers need user services; this enables system podman.socket/service where present."
-      when:
-        - container_runtime_effective == 'podman'
-        - os_prep_log_level in ['info', 'debug']
-
-    - name: LOG - Podman containers.conf result
-      ansible.builtin.debug:
-        msg: "Podman containers.conf: {{ 'changed' if (container_conf_result.changed | default(false)) else 'ok' }}{ ' - FAILED' if (container_conf_result.failed | default(false)) else '' }} — verify: podman info (registries/network from containers.conf)"
-      when:
-        - container_runtime_effective == 'podman'
-        - os_prep_log_level in ['info', 'debug']
-
-    - name: LOG - Container runtime prep end
-      ansible.builtin.debug:
-        msg: "=== Container runtime preparation finished on {{ inventory_hostname }} (runtime={{ container_runtime_effective }}) ==="
-      run_once: true
-      delegate_to: localhost
-
-  handlers:
     - name: Restart docker
       ansible.builtin.systemd:
         name: docker
