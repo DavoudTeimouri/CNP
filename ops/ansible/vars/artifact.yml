@@ -19,6 +19,7 @@ artifact_config_overwrite: "prompt"
 artifact_admin_user: "admin"
 artifact_admin_password: ""   # via -e (or vault if enabled); never commit a real value
 artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus
+artifact_tls_key: ""           # private key matching artifact_tls_cert (Harbor proxy TLS mount)
 artifact_min_free_gb: 100      # recommendation only (printed, never enforced)
 artifact_upstreams:            # taught in post-deploy guide; grows during project
   - name: dockerhub

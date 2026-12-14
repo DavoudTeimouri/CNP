@@ -22,7 +22,7 @@
   vars:
     artifact_manager_choice: "{{ artifact_manager | default('prompt') }}"
 
-  pre_tasks:
+  tasks:
     - name: Artifact - prompt user to choose manager
       ansible.builtin.pause:
         prompt: "Artifact manager: [1] Harbor [2] Nexus [3] Skip (use existing/internet) [1]: "
@@ -43,8 +43,8 @@
 
     - name: Artifact - resolve version overrides from prompts
       ansible.builtin.set_fact:
-        harbor_version_effective: "{{ ((artifact_harbor_version_prompt.user_input | default('') if artifact_harbor_version_prompt is defined else '') | string | trim) or harbor_version }}"
-        nexus_version_effective: "{{ ((artifact_nexus_version_prompt.user_input | default('') if artifact_nexus_version_prompt is defined else '') | string | trim) or nexus_version }}"
+        harbor_version_effective: "{{ (((artifact_harbor_version_prompt.user_input | default('') if artifact_harbor_version_prompt is defined else '') | string | trim) or harbor_version) | regex_replace('^v', '') | lower }}"
+        nexus_version_effective: "{{ (((artifact_nexus_version_prompt.user_input | default('') if artifact_nexus_version_prompt is defined else '') | string | trim) or nexus_version) | regex_replace('^v', '') | lower }}"
 
     - name: Artifact - resolve choice
       ansible.builtin.set_fact:
@@ -116,13 +116,13 @@
       loop: "{{ [artifact_http_port] + ([artifact_https_port] if artifact_tls_cert | length > 0 else []) }}"
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_ports_result
-      failed_when: false  # preflight probe: LOG task reports occupied ports; deploy continues by design
+      failed_when: false  # preflight probe: occupied ports reported in recap; deploy continues by design
       ignore_unreachable: true
 
     - name: Artifact - check container runtime present
       ansible.builtin.command: "{{ 'docker --version' if container_runtime | default('docker') == 'docker' else 'podman --version' }}"
       register: artifact_runtime_check
-      failed_when: false  # probe: LOG task prints prep hint when runtime is missing
+      failed_when: false  # probe: result for optional example hint; missing runtime surfaces at compose up
       changed_when: false
       when: artifact_manager_effective in ['harbor', 'nexus']
 
@@ -136,6 +136,12 @@
       loop:
         - "{{ artifact_compose_dir }}"
         - "{{ artifact_data_root }}/harbor/data"
+        - "{{ artifact_data_root }}/harbor/data/registry"
+        - "{{ artifact_data_root }}/harbor/data/database"
+        - "{{ artifact_data_root }}/harbor/data/redis"
+        - "{{ artifact_data_root }}/harbor/data/core"
+        - "{{ artifact_data_root }}/harbor/data/jobservice"
+        - "{{ artifact_data_root }}/harbor/data/jobservice/data"
         - "{{ artifact_data_root }}/harbor/logs"
         - "{{ artifact_data_root }}/harbor/config/registry"
         - "{{ artifact_data_root }}/harbor/config/proxy"
@@ -234,6 +240,21 @@
           - (harbor_jobservice_workers | default(10) | int) <= 100
         fail_msg: "harbor_jobservice_workers must be 1..100 (got '{{ harbor_jobservice_workers | default(10) }}')."
       when: artifact_manager_effective == 'harbor'
+
+    - name: Harbor - write TLS cert/key files (when provided via -e/vault)
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - { content: "{{ artifact_tls_cert }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.crt" }
+        - { content: "{{ artifact_tls_key }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.key" }
+      when:
+        - artifact_manager_effective == 'harbor'
+        - artifact_tls_cert | length > 0
+        - artifact_tls_key | length > 0
 
     - name: Harbor - require admin/db passwords (via -e or vault)
       ansible.builtin.assert:

@@ -7,8 +7,8 @@
 # Usage: Operation Server itself (Step 0): run this file directly. Target hosts: role wrappers
 #   import it (common first), then add role extras — do not run common alone for role prep.
 # Notes: hosts: all by design — scope every run with -l <host>|<group>. Every task registers
-#   its result and logs it. Failures stop the play by default; failed_when:false is kept only
-#   for labeled probes/optional best-effort checks (see each task).
+#   Failures stop the play by default; failed_when:false is kept only for labeled
+#   probes/optional best-effort checks (see each task). Decision dumps: examples/decision-logs.yml.
 - name: Common Operating System Preparation (all roles)
   hosts: all
   become: yes
@@ -16,7 +16,7 @@
   vars_files:
     - vars/common.yml
 
-  pre_tasks:
+  tasks:
     - name: Set OS family facts
       ansible.builtin.set_fact:
         os_prep_is_rhel: "{{ ansible_os_family == 'RedHat' }}"
@@ -274,7 +274,7 @@
       register: chrony_service
 
     # -- Chrony sub-block: post-checks (validate syntax; advisory sync state via chronyc tracking).
-    #    Config-check failure participates in fail-fast below; tracking never fails the play.
+    #    Config-check failure fails the play (default); tracking is advisory and never fails.
     - name: Time reference - validate chrony config syntax
       ansible.builtin.command: "chronyd -p -f {{ os_prep_chrony_conf_effective }}"
       register: chrony_config_check
@@ -440,14 +440,16 @@
     - name: SSH compatibility - read sshd settings (check only, never edits)
       ansible.builtin.shell: |
         set -o pipefail
+        if [[ ! -f /etc/ssh/sshd_config ]]; then echo "sshd_config=absent"; exit 0; fi
         for k in PermitRootLogin PasswordAuthentication PubkeyAuthentication AllowUsers AllowGroups; do
-          v=$(grep -E "^[[:space:]]*$k" /etc/ssh/sshd_config 2>/dev/null | tail -1 | awk '{print $2}')
+          v=$(grep -E "^[[:space:]]*$k" /etc/ssh/sshd_config 2>/dev/null | tail -1 | awk '{print $2}' || true)
           echo "$k=${v:-<unset/default>}"
         done
       register: ssh_compat_raw
       changed_when: false
       failed_when: false  # read-only probe: missing sshd_config/settings are reported, never a prep failure
 
+  handlers:
     - name: Restart time service
       ansible.builtin.systemd:
         name: "{{ os_prep_time_svc_effective }}"

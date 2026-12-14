@@ -199,10 +199,7 @@ services:
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
     container_name: harbor-redis
     restart: always
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "{{ harbor_redis_maxmemory }}", "--maxmemory-policy", "allkeys-lru"]
-{% if harbor_redis_password | length > 0 %}
-    # vault password: pass via env in production template override
-{% endif %}
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "{{ harbor_redis_maxmemory }}", "--maxmemory-policy", "allkeys-lru"{% if harbor_redis_password | default('') | string | length > 0 %}, "--requirepass", "{{ harbor_redis_password }}"{% endif %}]
     volumes:
       - {{ harbor_data_volume }}/redis:/data:rw,z
     networks:

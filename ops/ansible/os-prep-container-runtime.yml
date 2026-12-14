@@ -21,7 +21,7 @@
     role_name: container-runtime
     container_runtime_choice: "{{ container_runtime | default('prompt') }}"
 
-  pre_tasks:
+  tasks:
     - name: Container runtime - prompt user to choose runtime
       ansible.builtin.pause:
         prompt: "Container runtime: [1] Docker [2] Podman [1]: "
@@ -63,7 +63,7 @@
 
     # ----- Block: Runtime packages + Compose check -----
     # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
-    #   then actually verify Compose exists (docker compose / podman-compose) — warn only.
+    #   then actually verify Compose exists (docker compose / podman-compose) — probe result in recap.
     - name: Container runtime - install packages
       ansible.builtin.package:
         name: "{{ container_runtime_packages[container_runtime_effective][ansible_os_family] | default([]) }}"
@@ -75,7 +75,7 @@
       ansible.builtin.command: "{{ 'docker compose version' if container_runtime_effective == 'docker' else 'podman-compose --version' }}"
       register: container_compose_check
       changed_when: false
-      failed_when: false  # probe: missing Compose is warned (next task), not hidden
+      failed_when: false  # probe: result kept for optional example LOG; recap shows rc
 
     - name: Docker - create config/data dirs
       ansible.builtin.file:
@@ -220,6 +220,7 @@
       register: container_podman_svc
       changed_when: (container_podman_svc.changed | default(false))
 
+  handlers:
     - name: Restart docker
       ansible.builtin.systemd:
         name: docker

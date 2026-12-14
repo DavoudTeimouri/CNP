@@ -12,7 +12,7 @@ harbor_version: "latest"
 harbor_data_volume: "/workspace/projects/harbor/data"
 harbor_admin_password: "{{ artifact_admin_password }}"
 harbor_db_password: ""       # via -e/vault-if-enabled
-harbor_redis_password: "" # via -e/vault-if-enabled
+harbor_redis_password: ""    # via -e/vault-if-enabled; empty = no auth args rendered
 # Advanced Harbor
 harbor_auth_mode: "database_auth"        # database_auth|ldap_auth|oidc_auth
 harbor_ldap_url: ""

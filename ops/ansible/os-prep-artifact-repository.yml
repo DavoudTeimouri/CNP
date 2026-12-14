@@ -26,7 +26,7 @@
   vars:
     role_name: artifact-repository
 
-  pre_tasks:
+  tasks:
     - name: Artifact-repository role - assert role vars present
       ansible.builtin.assert:
         that:
