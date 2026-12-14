@@ -55,6 +55,8 @@ Harbor (recommended) or Nexus — or skip and use an existing artifact-repositor
 
 → [Step 1 guide](docs/step-1-artifact-repository.md) — manager comparison, OS prep, host layout/volumes, deploy commands, use-it instructions.
 
+→ [Simplification guide](docs/simplification-guide.md) — vars split, failure policy, Squid/LOG removal: what changed, why, migration, opt-in examples.
+
 ### Later steps
 
 Infrastructure layers added step by step on the same model: role prep → checks → user-versioned deploy → documented use.

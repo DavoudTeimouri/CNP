@@ -161,7 +161,7 @@ ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep-common.yml  #
 9. Clone repo to `/workspace/ansible` if missing
 10. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
 
-Every step: logged, `failed_when: false` pattern in playbooks, config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
+Every step: logged, failures stop the play (only labeled probes suppress), config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
 
 ## Configuration
 <!-- Section: Configuration -->

@@ -10,3 +10,4 @@ Main guide: [README.md](../README.md)
 | Step 1 — Artifact Repository | [step-1-artifact-repository.md](step-1-artifact-repository.md) |
 | Container Runtime (Docker/Podman prep) | [container-runtime.md](container-runtime.md) |
 | Supported OS | [supported-os.md](supported-os.md) |
+| Simplification changes (vars split, failure policy, Squid/LOG removal) | [simplification-guide.md](simplification-guide.md) |
