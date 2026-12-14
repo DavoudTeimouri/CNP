@@ -53,7 +53,7 @@
       changed_when: (container_sysctl_result.changed | default(false))
 
     - name: Container runtime - ensure vm.max_map_count floor (only-if-low, never lowers)
-      ansible.builtin.sysctl:
+      ansible.posix.sysctl:
         name: vm.max_map_count
         value: "262144"
         sysctl_set: yes

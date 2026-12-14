@@ -29,29 +29,33 @@
       when: artifact_manager_choice == 'prompt'
       register: artifact_choice_prompt
 
-    - name: Artifact - prompt user for image version (manager-specific)
-      ansible.builtin.pause:
-        prompt: "Harbor version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 2.13.2): "
-      when: harbor_version == 'latest'
-      register: artifact_harbor_version_prompt
-
-    - name: Artifact - prompt user for Nexus version
-      ansible.builtin.pause:
-        prompt: "Nexus version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 3.70.1): "
-      when: nexus_version == 'latest'
-      register: artifact_nexus_version_prompt
-
-    - name: Artifact - resolve version overrides from prompts
-      ansible.builtin.set_fact:
-        harbor_version_effective: "{{ (((artifact_harbor_version_prompt.user_input | default('') if artifact_harbor_version_prompt is defined else '') | string | trim) or harbor_version) | regex_replace('^v', '') | lower }}"
-        nexus_version_effective: "{{ (((artifact_nexus_version_prompt.user_input | default('') if artifact_nexus_version_prompt is defined else '') | string | trim) or nexus_version) | regex_replace('^v', '') | lower }}"
-
     - name: Artifact - resolve choice
       ansible.builtin.set_fact:
         artifact_manager_effective: >-
           {{ {'1': 'harbor', '2': 'nexus', '3': 'skip', '': 'harbor',
                'harbor': 'harbor', 'nexus': 'nexus', 'skip': 'skip'}
              [(artifact_choice_prompt.user_input | default('1') | string | lower) if artifact_manager_choice == 'prompt' else artifact_manager_choice | lower] | default('invalid') }}
+
+    - name: Artifact - prompt user for Harbor version
+      ansible.builtin.pause:
+        prompt: "Harbor version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 2.13.2): "
+      when:
+        - artifact_manager_effective == 'harbor'
+        - harbor_version == 'latest'
+      register: artifact_harbor_version_prompt
+
+    - name: Artifact - prompt user for Nexus version
+      ansible.builtin.pause:
+        prompt: "Nexus version [latest] (supported: see docs/step-1-artifact-repository.md; e.g. 3.70.1): "
+      when:
+        - artifact_manager_effective == 'nexus'
+        - nexus_version == 'latest'
+      register: artifact_nexus_version_prompt
+
+    - name: Artifact - resolve version overrides from prompts
+      ansible.builtin.set_fact:
+        harbor_version_effective: "{{ (((artifact_harbor_version_prompt.user_input | default('') if artifact_harbor_version_prompt is defined else '') | string | trim) or harbor_version) | regex_replace('^v', '') | lower }}"
+        nexus_version_effective: "{{ (((artifact_nexus_version_prompt.user_input | default('') if artifact_nexus_version_prompt is defined else '') | string | trim) or nexus_version) | regex_replace('^v', '') | lower }}"
 
     - name: Artifact - resolve compose dir
       ansible.builtin.set_fact:
@@ -142,6 +146,7 @@
         - "{{ artifact_data_root }}/harbor/data/core"
         - "{{ artifact_data_root }}/harbor/data/jobservice"
         - "{{ artifact_data_root }}/harbor/data/jobservice/data"
+        - "{{ artifact_data_root }}/harbor/data/logs"
         - "{{ artifact_data_root }}/harbor/logs"
         - "{{ artifact_data_root }}/harbor/config/registry"
         - "{{ artifact_data_root }}/harbor/config/proxy"

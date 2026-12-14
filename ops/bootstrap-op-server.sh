@@ -106,6 +106,8 @@ cleanup_handler() {
   if [[ ${ERRORS} -gt 0 ]]; then
     log_error "Bootstrap completed with errors. Check ${LOG_FILE}"
     exit_code=1
+  elif [[ ${exit_code} -ne 0 ]]; then
+    log_error "Bootstrap exited with code ${exit_code} (see ${LOG_FILE})"
   else
     exit_code=0
   fi

@@ -6,7 +6,7 @@
 #   Applies NO sysctl — each role owns sysctl/<role>.yml via its wrapper.
 # Usage: Operation Server itself (Step 0): run this file directly. Target hosts: role wrappers
 #   import it (common first), then add role extras — do not run common alone for role prep.
-# Notes: hosts: all by design — scope every run with -l <host>|<group>. Every task registers
+# Notes: hosts: all by design — scope every run with -l <host>|<group>. Every task registers its result.
 #   Failures stop the play by default; failed_when:false is kept only for labeled
 #   probes/optional best-effort checks (see each task). Decision dumps: examples/decision-logs.yml.
 - name: Common Operating System Preparation (all roles)
