@@ -39,11 +39,11 @@ Notes:
 - Deploy loads `common + artifact + harbor + nexus` together because the manager choice is resolved at runtime (prompt or `-e artifact_manager=`). Variable *values* are identical to before; only the file they live in changed. Example: `harbor_version` moved `main.yml → harbor.yml`; override unchanged: `-e harbor_version=2.13.2`.
 - The duplicated play-level `vars:` block in `os-prep-common.yml` (same defaults repeated inline) was deleted. Single source of truth is now the `vars/` files.
 - `squid_service_name` was used with a `| default('squid')` guard but defined nowhere; now explicit (then deleted with Squid in §3).
-- Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (92 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
+- Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (99 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
 
 ```bash
 python3 ops/ansible/vars-failure-policy-check.py
-# OK: 93 vars split once; 12 annotated failure suppressions
+# OK: 99 vars split once; 12 annotated failure suppressions
 ```
 
 ### Migration
@@ -163,7 +163,7 @@ Tradeoff accepted: out-of-the-box runs no longer print the resolved effective co
 | `os_prep_log_level` | `debug/info/warn/error` gating 13+ LOGs | **Deleted** (via intermediate `log_decisions: bool`) — no LOGs left to gate | Remove `-e os_prep_log_level=*`; warnings print unconditionally on failure |
 | `log_decisions` | Boolean replacement (one release) | **Deleted** with LOGs (§4) | If you copied examples, define it yourself or drop the `when:` |
 | `artifact_recommended_cpu/mem_gb` | Tunable print-only numbers | **Deleted;** text inlined (`cpu4/mem8GB` + vendor note) in examples file only | None |
-| `harbor_csrf_key` | Empty default → fell back to DB password | **Deleted;** template uses `harbor_db_password` directly (same value) | Set `harbor_db_password` as before |
+| `harbor_csrf_key` | Empty default → fell back to DB password (unsafe reuse) | **Restored as generated secret** (32 chars, persisted 0600 on target; set via `-e` to pin). Never falls back to DB password | Set via `-e` or leave empty for generate-once |
 | `harbor_smtp_identity` | Always rendered empty | **Deleted** (env line removed) | None for default deploys |
 | `nexus_extra_opts` | Empty default rendered as empty env | **Deleted** (env line removed) | Pass JVM opts via Nexus UI/config if ever needed |
 
@@ -175,7 +175,8 @@ Kept deliberately (audited, still earning their place): all `*_effective` derive
 # 1. Drop removed -e flags from scripts/CI (harmless if left, but clean them):
 #    os_prep_fail_fast, os_prep_log_level, log_decisions,
 #    artifact_recommended_cpu, artifact_recommended_mem_gb,
-#    harbor_csrf_key, harbor_smtp_identity, nexus_extra_opts, artifact_manager=squid
+#    harbor_smtp_identity, nexus_extra_opts, artifact_manager=squid
+#    (harbor_csrf_key restored as generated secret — leave in scripts or drop to regenerate)
 # 2. Replace artifact_manager=squid jobs with harbor|nexus|skip (see §3 manual Squid).
 # 3. If you forked vars/main.yml: redistribute keys per §1 table.
 # 4. Rehearse: run with --check --diff and read every change before first real run.

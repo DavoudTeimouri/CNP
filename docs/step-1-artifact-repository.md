@@ -20,7 +20,7 @@ Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 Override with `-e` or the split files in `ops/ansible/vars/` (`artifact.yml` common, `harbor.yml`/`nexus.yml` per manager) — full candidate set (decision dumps are opt-in examples, see [Simplification guide](simplification-guide.md)):
 
 - **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_admin_user`/`artifact_admin_password` (via `-e`/vault-if-enabled), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
-- **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_jobservice_workers`, `harbor_core_cpu_limit`/`harbor_core_mem_limit`, quotas/scan policy vars
+- **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), generated secrets (`harbor_core_secret`, `harbor_jobservice_secret`, `harbor_registry_password`, `harbor_csrf_key`, `harbor_robot_prefix`, `harbor_public_url` — empty = generated/derived), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_jobservice_workers`, `harbor_core_cpu_limit`/`harbor_core_mem_limit`, quotas/scan policy (UI/API, not vars)
 - **Nexus:** `nexus_version`, `nexus_heap_min`/`nexus_heap_max`/`nexus_direct_memory` (Sonatype: `-Xms`=`-Xmx`, heap+direct ≤ ⅔ host RAM), `nexus_cpu_limit`/`nexus_mem_limit`/`nexus_nofile_limit`/`nexus_extra_ports`, docker ports (`nexus_anonymous_pull`/`nexus_blobstore_dir`/`nexus_allow_http` are Nexus UI/API settings, not vars)
 
 ## Prepare target OS
@@ -58,10 +58,10 @@ On the **artifact-repository target host** (not the Operation Server), everythin
 ```text
 /workspace/projects/harbor/
 ├── docker-compose.yml      # rendered by playbook (overwrite-prompted)
-├── config/                 # mounted read-only into containers
-│   ├── registry/
-│   └── proxy/
-├── data/                   # Harbor data volume (registry/database/redis/core/...)
+├── config/                 # rendered per-service config (0600); mounted ro file-by-file
+│   ├── registry/  core/  db/  jobservice/  registryctl/  portal/  log/  proxy/  shared/
+├── data/                   # Harbor data volume (registry/database/redis/secret/jobservice/logs)
+│   └── secret/{core,registry,keys}/  # CA pair, htpasswd, generated secrets (0600)
 ├── logs/                   # container logs (bind-mounted)
 └── images/                 # offline tarballs (optional)
 
@@ -75,14 +75,16 @@ Container mounts (Harbor example — Nexus follows the same pattern):
 | `data/registry` | `/storage` (registry, registryctl) | **rw** |
 | `data/database` | `/var/lib/postgresql/data` | **rw**, `:z` |
 | `data/redis` | `/data` | **rw**, `:z` |
-| `data/core` | `/config/` | **rw** |
-| `data/jobservice` (+ `data/`) | `/var/log/jobs/` | **rw** |
-| `logs/` | `/var/log/` (+ `/var/log/docker/`, `/var/log/nginx`) | **rw** |
-| `config/registry/`, `config/proxy/` | `/etc/registry/`, `/etc/nginx/` | ro |
+| `data/jobservice` | `/var/log/jobs/` | **rw** |
+| `data/logs` (via `logs/`) | `/var/log/` | **rw** |
+| `config/registry/config.yml`, `data/secret/registry/passwd`, `data/secret/registry/root.crt` | `/etc/registry/{config.yml,passwd,root.crt}` | ro |
+| `config/{core,db,jobservice,registryctl,portal,log}/*`, `config/proxy/nginx.conf`, `config/shared/trust-certificates` | per-service `/etc/...` config | ro (`0600` host files) |
 | Nexus `data/` | `/nexus-data` | **rw** |
 | Nexus `logs/` | `/nexus-data/log` | **rw** |
 
-Rule: mounts containers must **write** to (data, core config, job logs, container logs, caches) are `rw`; only static shipped config (`config/registry`, `config/proxy`) stays `ro`.
+Rule: mounts containers must **write** to (data, job logs, container logs, caches) are `rw`; all rendered config/env/secret files stay `ro` single-file mounts. Harbor ownership follows upstream image UIDs (`10000` app, `999` Postgres/Redis, `200` Nexus) — set by the playbook, not root.
+
+**Harbor secrets:** admin/DB/Redis passwords come via `-e`/vault-if-enabled (empty admin/DB refuses deploy). Internal secrets (`harbor_core_secret` 16, `harbor_jobservice_secret` 16, `harbor_registry_password` 32, `harbor_csrf_key` 32, `harbor_robot_prefix` 8) are generated once on the target, persisted `0600` under `data/secret/keys/`, reused on re-runs; set via `-e` to pin. Registry CA pair (`secret/core/private_key.pem` + `secret/registry/root.crt`, `openssl` 3650d) and htpasswd (`secret/registry/passwd`, bcrypt) are generated once and stable. `harbor_public_url` empty = derived from `artifact_hostname` + TLS/ports. Secrets never render into `docker-compose.yml` (env files `0600`).
 
 ## Deploy
 <!-- Section: Deploy -->

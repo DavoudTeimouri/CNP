@@ -132,26 +132,35 @@
 
     - name: Artifact - create data directories
       ansible.builtin.file:
-        path: "{{ item }}"
+        path: "{{ item.path }}"
         state: directory
-        owner: root
-        group: root
-        mode: "0755"
+        owner: "{{ item.owner | default('root') }}"
+        group: "{{ item.group | default('root') }}"
+        mode: "{{ item.mode | default('0755') }}"
       loop:
-        - "{{ artifact_compose_dir }}"
-        - "{{ artifact_data_root }}/harbor/data"
-        - "{{ artifact_data_root }}/harbor/data/registry"
-        - "{{ artifact_data_root }}/harbor/data/database"
-        - "{{ artifact_data_root }}/harbor/data/redis"
-        - "{{ artifact_data_root }}/harbor/data/core"
-        - "{{ artifact_data_root }}/harbor/data/jobservice"
-        - "{{ artifact_data_root }}/harbor/data/jobservice/data"
-        - "{{ artifact_data_root }}/harbor/data/logs"
-        - "{{ artifact_data_root }}/harbor/logs"
-        - "{{ artifact_data_root }}/harbor/config/registry"
-        - "{{ artifact_data_root }}/harbor/config/proxy"
-        - "{{ artifact_data_root }}/nexus/data"
-        - "{{ artifact_data_root }}/nexus/logs"
+        - { path: "{{ artifact_compose_dir }}" }
+        - { path: "{{ artifact_data_root }}/harbor/data", owner: "5000", group: "5000" }
+        - { path: "{{ artifact_data_root }}/harbor/data/registry", owner: "10000", group: "10000" }
+        - { path: "{{ harbor_data_volume }}/secret/core", owner: "10000", group: "10000", mode: "0700" }
+        - { path: "{{ harbor_data_volume }}/secret/registry", owner: "10000", group: "10000", mode: "0700" }
+        - { path: "{{ harbor_data_volume }}/secret/keys", owner: "10000", group: "10000", mode: "0700" }
+        - { path: "{{ artifact_data_root }}/harbor/data/database", owner: "999", group: "999", mode: "0700" }
+        - { path: "{{ artifact_data_root }}/harbor/data/redis", owner: "999", group: "999" }
+        - { path: "{{ artifact_data_root }}/harbor/data/jobservice", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/data/logs", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/logs", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/registry", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/proxy", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/core/certificates", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/shared/trust-certificates", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/db", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/jobservice", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/registryctl", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/portal", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/log", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/harbor/config/core", owner: "10000", group: "10000" }
+        - { path: "{{ artifact_data_root }}/nexus/data", owner: "200", group: "200" }
+        - { path: "{{ artifact_data_root }}/nexus/logs", owner: "200", group: "200" }
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_dirs_result
       changed_when: (artifact_dirs_result.changed | default(false))
@@ -246,21 +255,6 @@
         fail_msg: "harbor_jobservice_workers must be 1..100 (got '{{ harbor_jobservice_workers | default(10) }}')."
       when: artifact_manager_effective == 'harbor'
 
-    - name: Harbor - write TLS cert/key files (when provided via -e/vault)
-      ansible.builtin.copy:
-        content: "{{ item.content }}"
-        dest: "{{ item.dest }}"
-        owner: root
-        group: root
-        mode: "0600"
-      loop:
-        - { content: "{{ artifact_tls_cert | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.crt" }
-        - { content: "{{ artifact_tls_key | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.key" }
-      when:
-        - artifact_manager_effective == 'harbor'
-        - artifact_tls_cert | length > 0
-        - artifact_tls_key | length > 0
-
     - name: Harbor - require admin/db passwords (via -e or vault)
       ansible.builtin.assert:
         that:
@@ -269,6 +263,170 @@
         fail_msg: "Set artifact_admin_password (maps to harbor_admin_password) and harbor_db_password via -e (or vault if enabled: group_vars/all/vault.yml). Refusing to deploy Harbor with empty passwords."
       when: artifact_manager_effective == 'harbor'
       register: artifact_secrets_result
+
+    - name: Harbor - validate generated-secret lengths and TLS pair
+      ansible.builtin.assert:
+        that:
+          - (harbor_core_secret | length) == 0 or (harbor_core_secret | length) == 16
+          - (harbor_jobservice_secret | length) == 0 or (harbor_jobservice_secret | length) == 16
+          - (harbor_registry_password | length) == 0 or (harbor_registry_password | length) == 32
+          - (harbor_csrf_key | length) == 0 or (harbor_csrf_key | length) == 32
+          - (harbor_robot_prefix | length) == 0 or (harbor_robot_prefix | length) == 8
+          - (harbor_csrf_key == '') or (harbor_csrf_key != harbor_db_password)
+          - (artifact_tls_cert | length > 0) == (artifact_tls_key | length > 0)
+        fail_msg: >-
+          Harbor generated-secret lengths must be core=16, jobservice=16, registry=32,
+          csrf=32 (and != harbor_db_password), robot=8; harbor_public_url empty uses
+          artifact_hostname. artifact_tls_cert and artifact_tls_key must both be set
+          or both empty. Refusing to deploy.
+      when: artifact_manager_effective == 'harbor'
+
+    - name: Harbor - stat existing generated secret files
+      ansible.builtin.stat:
+        path: "{{ harbor_data_volume }}/secret/keys/{{ item }}"
+      loop:
+        - core_secret
+        - jobservice_secret
+        - registry_password
+        - csrf_key
+        - robot_prefix
+      when: artifact_manager_effective == 'harbor'
+      register: harbor_secret_stat
+
+    - name: Harbor - read existing generated secret files
+      ansible.builtin.slurp:
+        src: "{{ harbor_data_volume }}/secret/keys/{{ item.item }}"
+      loop: "{{ harbor_secret_stat.results | default([]) }}"
+      when:
+        - artifact_manager_effective == 'harbor'
+        - item.stat.exists | default(false)
+      register: harbor_secret_read
+
+    - name: Harbor - resolve generated secrets (user var, stored file, create once)
+      ansible.builtin.set_fact:
+        harbor_core_secret_effective: >-
+          {{ harbor_core_secret if (harbor_core_secret | length) > 0
+             else ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'core_secret') | map(attribute='content') | first | default('') | b64decode) if ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'core_secret') | list | length) > 0) else (lookup('password', '/dev/null length=16')) | string) }}
+        harbor_jobservice_secret_effective: >-
+          {{ harbor_jobservice_secret if (harbor_jobservice_secret | length) > 0
+             else ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'jobservice_secret') | map(attribute='content') | first | default('') | b64decode) if ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'jobservice_secret') | list | length) > 0) else (lookup('password', '/dev/null length=16')) | string) }}
+        harbor_registry_password_effective: >-
+          {{ harbor_registry_password if (harbor_registry_password | length) > 0
+             else ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'registry_password') | map(attribute='content') | first | default('') | b64decode) if ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'registry_password') | list | length) > 0) else (lookup('password', '/dev/null length=32')) | string) }}
+        harbor_csrf_key_effective: >-
+          {{ harbor_csrf_key if (harbor_csrf_key | length) > 0
+             else ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'csrf_key') | map(attribute='content') | first | default('') | b64decode) if ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'csrf_key') | list | length) > 0) else (lookup('password', '/dev/null length=32')) | string) }}
+        harbor_robot_prefix_effective: >-
+          {{ harbor_robot_prefix if (harbor_robot_prefix | length) > 0
+             else ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'robot_prefix') | map(attribute='content') | first | default('') | b64decode) if ((harbor_secret_read.results | default([]) | selectattr('item.item', 'equalto', 'robot_prefix') | list | length) > 0) else (lookup('password', '/dev/null length=8')) | string) }}
+      when: artifact_manager_effective == 'harbor'
+      no_log: true
+
+    - name: Harbor - persist generated secrets (0600, 10000:10000)
+      ansible.builtin.copy:
+        content: "{{ item.value }}"
+        dest: "{{ harbor_data_volume }}/secret/keys/{{ item.key }}"
+        owner: "10000"
+        group: "10000"
+        mode: "0600"
+      loop:
+        - { key: core_secret, value: "{{ harbor_core_secret_effective }}" }
+        - { key: jobservice_secret, value: "{{ harbor_jobservice_secret_effective }}" }
+        - { key: registry_password, value: "{{ harbor_registry_password_effective }}" }
+        - { key: csrf_key, value: "{{ harbor_csrf_key_effective }}" }
+        - { key: robot_prefix, value: "{{ harbor_robot_prefix_effective }}" }
+      when: artifact_manager_effective == 'harbor'
+      no_log: true
+
+    - name: Harbor - resolve TLS and public URL facts
+      ansible.builtin.set_fact:
+        harbor_tls_effective: "{{ (artifact_tls_cert | length > 0) and (artifact_tls_key | length > 0) }}"
+        harbor_public_url_effective: >-
+          {{ harbor_public_url if (harbor_public_url | length) > 0
+             else ('https://' + artifact_hostname + ((':' + (artifact_https_port | string)) if (artifact_https_port | int) != 443 else '') if ((artifact_tls_cert | length > 0) and (artifact_tls_key | length > 0))
+                   else 'http://' + artifact_hostname + ((':' + (artifact_http_port | string)) if (artifact_http_port | int) != 80 else '')) }}
+        harbor_redis_url_auth_effective: "{{ ('default:' + (harbor_redis_password | urlencode) + '@') if ((harbor_redis_password | default('') | length) > 0) else '' }}"
+      when: artifact_manager_effective == 'harbor'
+
+    - name: Harbor - install CA/htpasswd tools (openssl, htpasswd)
+      ansible.builtin.package:
+        name: ["openssl", "{{ 'apache2-utils' if ansible_os_family == 'Debian' else 'httpd-tools' }}"]
+        state: present
+      when:
+        - artifact_manager_effective == 'harbor'
+        - not ansible_check_mode
+      register: harbor_tools_result
+      changed_when: harbor_tools_result.changed | default(false)
+
+    - name: Harbor - generate registry CA pair if missing (stable across re-runs)
+      ansible.builtin.command: >-
+        openssl req -x509 -newkey rsa:4096 -nodes -sha256
+        -keyout {{ harbor_data_volume }}/secret/core/private_key.pem
+        -out {{ harbor_data_volume }}/secret/registry/root.crt
+        -days 3650 -subj /
+      args:
+        creates: "{{ harbor_data_volume }}/secret/core/private_key.pem"
+      when:
+        - artifact_manager_effective == 'harbor'
+        - not ansible_check_mode
+      register: harbor_ca_result
+      changed_when: (harbor_ca_result.rc | default(1)) == 0
+
+    - name: Harbor - stat registry CA files
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop:
+        - { path: "{{ harbor_data_volume }}/secret/core/private_key.pem", mode: "0600" }
+        - { path: "{{ harbor_data_volume }}/secret/registry/root.crt", mode: "0644" }
+      when: artifact_manager_effective == 'harbor'
+      register: harbor_ca_stat
+
+    - name: Harbor - set registry CA file owners/modes
+      ansible.builtin.file:
+        path: "{{ item.item.path }}"
+        owner: "10000"
+        group: "10000"
+        mode: "{{ item.item.mode }}"
+      loop: "{{ harbor_ca_stat.results | default([]) }}"
+      when:
+        - artifact_manager_effective == 'harbor'
+        - item.stat.exists | default(false)
+
+    - name: Harbor - generate registry htpasswd (10000:10000, 0600)
+      ansible.builtin.command: >-
+        htpasswd -bcB {{ harbor_data_volume }}/secret/registry/passwd
+        harbor_registry_user {{ harbor_registry_password_effective }}
+      when:
+        - artifact_manager_effective == 'harbor'
+        - not ansible_check_mode
+      register: harbor_htpasswd_result
+      changed_when: harbor_htpasswd_result.rc | default(1) == 0
+      no_log: true
+
+    - name: Harbor - set registry htpasswd owner/mode
+      ansible.builtin.file:
+        path: "{{ harbor_data_volume }}/secret/registry/passwd"
+        owner: "10000"
+        group: "10000"
+        mode: "0600"
+      when:
+        - artifact_manager_effective == 'harbor'
+        - not ansible_check_mode
+
+    - name: Harbor - write TLS cert/key files (when provided via -e/vault)
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ item.dest }}"
+        owner: "10000"
+        group: "10000"
+        mode: "0600"
+      loop:
+        - { content: "{{ artifact_tls_cert | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/server.crt" }
+        - { content: "{{ artifact_tls_key | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/server.key" }
+      when:
+        - artifact_manager_effective == 'harbor'
+        - artifact_tls_cert | length > 0
+        - artifact_tls_key | length > 0
 
     - name: Harbor - render docker-compose.yml
       ansible.builtin.template:
@@ -282,6 +440,54 @@
         - artifact_conf_overwrites['docker-compose.yml'] | default('yes') == 'yes'
       register: harbor_compose_result
       changed_when: harbor_compose_result.changed | default(false)
+
+    - name: Harbor - render service config files (0600, 10000:10000)
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ artifact_data_root }}/harbor/{{ item.dest }}"
+        owner: "10000"
+        group: "10000"
+        mode: "0600"
+      loop:
+        - { src: "artifact-repository/harbor/config-templates/registry/config.yml.j2", dest: "config/registry/config.yml" }
+        - { src: "artifact-repository/harbor/config-templates/core/env.j2", dest: "config/core/env" }
+        - { src: "artifact-repository/harbor/config-templates/core/app.conf.j2", dest: "config/core/app.conf" }
+        - { src: "artifact-repository/harbor/config-templates/db/env.j2", dest: "config/db/env" }
+        - { src: "artifact-repository/harbor/config-templates/jobservice/env.j2", dest: "config/jobservice/env" }
+        - { src: "artifact-repository/harbor/config-templates/jobservice/config.yml.j2", dest: "config/jobservice/config.yml" }
+        - { src: "artifact-repository/harbor/config-templates/registryctl/env.j2", dest: "config/registryctl/env" }
+        - { src: "artifact-repository/harbor/config-templates/registryctl/config.yml.j2", dest: "config/registryctl/config.yml" }
+        - { src: "artifact-repository/harbor/config-templates/portal/nginx.conf.j2", dest: "config/portal/nginx.conf" }
+        - { src: "artifact-repository/harbor/config-templates/log/logrotate.conf.j2", dest: "config/log/logrotate.conf" }
+        - { src: "artifact-repository/harbor/config-templates/log/rsyslog_docker.conf.j2", dest: "config/log/rsyslog_docker.conf" }
+      when:
+        - artifact_manager_effective == 'harbor'
+        - artifact_conf_overwrites[(item.dest | basename)] | default('yes') == 'yes'
+      register: harbor_config_render_result
+      changed_when: (harbor_config_render_result.results | default([]) | selectattr('changed', 'true') | list | length) > 0
+
+    - name: Harbor - render proxy nginx.conf (http or https file by TLS)
+      ansible.builtin.template:
+        src: "artifact-repository/harbor/config-templates/nginx/{{ 'nginx.https.conf.j2' if harbor_tls_effective else 'nginx.conf.j2' }}"
+        dest: "{{ artifact_data_root }}/harbor/config/proxy/nginx.conf"
+        owner: "10000"
+        group: "10000"
+        mode: "0600"
+      when:
+        - artifact_manager_effective == 'harbor'
+        - (artifact_conf_overwrites['nginx.conf'] | default('yes')) == 'yes'
+      register: harbor_proxy_render_result
+      changed_when: harbor_proxy_render_result.changed | default(false)
+
+    - name: Harbor - validate compose file
+      ansible.builtin.command: "{{ 'docker compose config -q' if container_runtime | default('docker') == 'docker' else 'podman-compose config -q' }}"
+      args:
+        chdir: "{{ artifact_compose_dir }}"
+      when:
+        - artifact_manager_effective == 'harbor'
+        - not ansible_check_mode
+      register: harbor_compose_validate_result
+      changed_when: false
 
     - name: Harbor - compose up
       ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
@@ -305,6 +511,16 @@
         - artifact_conf_overwrites['docker-compose.yml'] | default('yes') == 'yes'
       register: nexus_compose_result
       changed_when: nexus_compose_result.changed | default(false)
+
+    - name: Nexus - validate compose file
+      ansible.builtin.command: "{{ 'docker compose config -q' if container_runtime | default('docker') == 'docker' else 'podman-compose config -q' }}"
+      args:
+        chdir: "{{ artifact_compose_dir }}"
+      when:
+        - artifact_manager_effective == 'nexus'
+        - not ansible_check_mode
+      register: nexus_compose_validate_result
+      changed_when: false
 
     - name: Nexus - compose up
       ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"

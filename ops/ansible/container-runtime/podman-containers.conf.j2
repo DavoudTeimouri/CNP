@@ -4,7 +4,7 @@
 [containers]
 log_driver = "{{ container_log_driver }}"
 {% if container_log_driver == 'journald' %}
-log_size_max = {{ (container_log_max_size | string | lower | regex_replace('[^0-9]', '') | int) * 1024 * 1024 }}
+log_size_max = {{ ((container_log_max_size | string | lower | regex_replace('[^0-9]', '') | int) * (1024 * 1024 * 1024 if (container_log_max_size | string | lower).endswith('g') else 1024 * 1024 if (container_log_max_size | string | lower).endswith('m') else 1024 if (container_log_max_size | string | lower).endswith('k') else 1)) }}
 {% endif %}
 dns_bind_port = {{ container_dns_bind_port }}
 default_sysctls = []

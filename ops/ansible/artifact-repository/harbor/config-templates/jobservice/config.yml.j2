@@ -1,0 +1,27 @@
+---
+protocol: "http"
+port: 8080
+worker_pool:
+  workers: {{ harbor_jobservice_workers | default(10) }}
+  backend: "redis"
+  redis_pool:
+    redis_url: redis://{{ harbor_redis_url_auth_effective }}redis:6379/2?idle_timeout_seconds=30
+    namespace: "harbor_job_service_namespace"
+    idle_timeout_second: 3600
+job_loggers:
+  - name: "FILE"
+    level: "error"
+    settings:
+      base_dir: "/var/log/jobs"
+    sweeper:
+      duration: 7
+      settings:
+        work_dir: "/var/log/jobs"
+loggers:
+  - name: "STD_OUTPUT"
+    level: "error"
+reaper:
+  max_time_for_execution_in_running_state_without_new_task_created: 168
+  max_update_hours: 24
+  max_dangling_hours: 168
+max_retrieve_size_mb: 10

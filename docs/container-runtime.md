@@ -14,7 +14,7 @@ Playbook asks (preset to skip asking with `-e container_runtime=...`):
 | 1 (default) | **Docker** | `/etc/docker/daemon.json` (+ optional systemd proxy drop-in) |
 | 2 | **Podman** | `/etc/containers/registries.conf` + `containers.conf` |
 
-All customization variables are printed at play start. Override with `-e` or `ops/ansible/vars/common.yml` + `ops/ansible/vars/runtime.yml`:
+Decision dumps are opt-in (`ops/ansible/examples/decision-logs.yml`); playbooks do not print customization vars at start. Override with `-e` or `ops/ansible/vars/common.yml` + `ops/ansible/vars/runtime.yml`:
 
 - **Network:** `container_bridge_network` (Docker `bip`, default `172.31.0.1/24`), `container_bridge_subnet` (`fixed-cidr`, empty = derive), `container_default_pool`/`container_default_pool_size` (`172.30.0.0/16`/24), `container_mtu`, Podman `container_network_backend` (`netavark`|`cni`), `container_dns_bind_port`
 - **Registries:** `container_registry_mirrors` (pull-through mirrors, first wins), `container_insecure_registries` (HTTP/self-signed hosts, e.g. your artifact repository)
@@ -46,7 +46,7 @@ ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-container-runtim
 What it does:
 
 1. (Standalone only) run common prep for this host first — this playbook does **not** import it. Role wrappers (e.g. artifact-repository) import common → runtime → role automatically.
-2. Prompts/preset runtime, prints effective config.
+2. Prompts/preset runtime (decision dumps are opt-in examples; playbooks print no config dump).
 3. Applies runtime sysctl from `ops/ansible/sysctl/container-runtime.yml` (`container_sysctl`: bridge forwarding + ingress backlog/port-range only — keys matching distro defaults omitted; `vm.max_map_count` floor 262144 applied only-if-low).
 4. Installs runtime packages (`container_runtime_packages[docker|podman][Debian|RedHat]`).
 5. **Docker:** renders `/etc/docker/daemon.json` (backup + prompt before overwrite), optional proxy drop-in, enables/starts service. Verify with `docker info`.
@@ -58,7 +58,7 @@ Existing `daemon.json` / `registries.conf` prompt before overwrite; backups kept
 <!-- Section: Relation to other steps -->
 
 - **Bootstrap (Step 0)** installs **no** runtime — by design. Runtime installation lives **only** in this playbook (packages via `container_runtime_packages`, Compose verified, service enabled).
-- **Step 1 deploy** assumes a prepared runtime: it checks `docker/podman --version` and logs the exact prep command if missing (with insecure/mirror presets for your artifact host). It no longer installs Docker ad hoc.
+- **Step 1 deploy** assumes a prepared runtime: it checks `docker/podman --version` (probe result in recap; prep command is in this guide / examples). It no longer installs Docker ad hoc.
 - **Compose note (Podman):** templates use `pull_policy` + bind mounts compatible with `podman-compose`; Docker-specific `depends_on`/`networks` behave the same. Pick runtime per host, deploy unchanged.
 
 ## Sysctl ownership

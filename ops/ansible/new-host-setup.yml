@@ -40,13 +40,19 @@
   changed_when: new_host_services_result.changed | default(false)
 
 # -- Block: sysctl (load + apply) --
-# Description: include_vars sysctl/<new_host_role>.yml (fails soft if absent), then apply
-#   <role>_sysctl dict via lookup('vars', ...) so ANY future role works without editing here.
+# Description: load sysctl/<new_host_role>.yml via include_vars (fails soft if absent),
+#   then apply the role's <role>_sysctl dict from hostvars (set by include_vars) so ANY
+#   future role works without editing here (lookup('vars', ...) is unreliable after include).
 - name: New host - load role sysctl file
   ansible.builtin.include_vars:
     file: "sysctl/{{ new_host_role }}.yml"
   when: new_host_role is defined and new_host_role | length > 0
   failed_when: false  # optional: role may have no sysctl file; apply task below no-ops when absent
+
+- name: New host - set role sysctl dict fact
+  ansible.builtin.set_fact:
+    new_host_sysctl: "{{ hostvars[inventory_hostname][new_host_role.replace('-', '_') + '_sysctl'] | default({}) }}"
+  when: new_host_role is defined and new_host_role | length > 0
 
 - name: New host - apply role-specific sysctl
   ansible.posix.sysctl:
@@ -55,10 +61,8 @@
     state: present
     sysctl_set: yes
     reload: yes
-  loop: "{{ (lookup('vars', new_host_role.replace('-', '_') + '_sysctl') | default({})) | dict2items }}"
-  when:
-    - lookup('vars', new_host_role.replace('-', '_') + '_sysctl') is defined
-    - (lookup('vars', new_host_role.replace('-', '_') + '_sysctl') | default({}) | length) > 0
+  loop: "{{ (new_host_sysctl | default({})) | dict2items }}"
+  when: (new_host_sysctl | default({}) | length) > 0
   register: new_host_sysctl_result
   changed_when: new_host_sysctl_result.changed | default(false)
 

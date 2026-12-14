@@ -13,6 +13,14 @@ harbor_data_volume: "{{ artifact_data_root }}/harbor/data"
 harbor_admin_password: "{{ artifact_admin_password }}"
 harbor_db_password: ""       # via -e/vault-if-enabled
 harbor_redis_password: ""    # via -e/vault-if-enabled; empty = no auth args rendered
+# Generated internal secrets (each empty = generated once on target, stored 0600 under
+# data/secret/keys/, reused on re-runs). Set via -e/vault-if-enabled to pin your own values.
+harbor_core_secret: ""       # must be 16 chars when set (upstream secretkey)
+harbor_jobservice_secret: "" # 16 chars when set
+harbor_registry_password: "" # 32 chars when set (registry htpasswd + credential)
+harbor_csrf_key: ""          # 32 chars when set (must differ from harbor_db_password)
+harbor_robot_prefix: ""      # 8 chars when set
+harbor_public_url: ""        # empty = derived from artifact_hostname + TLS/ports
 # Advanced Harbor
 harbor_auth_mode: "database_auth"        # database_auth|ldap_auth|oidc_auth
 harbor_ldap_url: ""

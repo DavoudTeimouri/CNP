@@ -13,6 +13,11 @@ services:
     restart: always
     volumes:
       - {{ harbor_data_volume }}/logs:/var/log/:rw
+      - {{ artifact_data_root }}/harbor/config/log/logrotate.conf:/etc/logrotate.d/logrotate.conf:ro
+      - {{ artifact_data_root }}/harbor/config/log/rsyslog_docker.conf:/etc/rsyslog.d/rsyslog_docker.conf:ro
+    ports:
+      - "127.0.0.1:1514:514/tcp"
+      - "127.0.0.1:1514:514/udp"
     networks:
       - harbor
     logging:
@@ -29,14 +34,20 @@ services:
     restart: always
     volumes:
       - {{ harbor_data_volume }}/registry:/storage:rw
-      - {{ artifact_data_root }}/harbor/config/registry/:/etc/registry/:ro
+      - {{ artifact_data_root }}/harbor/config/registry/config.yml:/etc/registry/config.yml:ro
+      - {{ harbor_data_volume }}/secret/registry/passwd:/etc/registry/passwd:ro
+      - {{ harbor_data_volume }}/secret/registry/root.crt:/etc/registry/root.crt:ro
+      - {{ artifact_data_root }}/harbor/config/shared/trust-certificates:/harbor_cust_cert:ro
     networks:
       - harbor
     depends_on:
       - log
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "registry"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
 # Service: registryctl — registry garbage-collection/control API. Shares /storage with registry.
@@ -45,17 +56,22 @@ services:
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
     container_name: harbor-registryctl
     restart: always
-    environment:
-      - LOG_LEVEL=error
+    env_file:
+      - {{ artifact_data_root }}/harbor/config/registryctl/env
     volumes:
       - {{ harbor_data_volume }}/registry:/storage:rw
+      - {{ artifact_data_root }}/harbor/config/registryctl/config.yml:/etc/registryctl/config.yml:ro
+      - {{ artifact_data_root }}/harbor/config/shared/trust-certificates:/harbor_cust_cert:ro
     networks:
       - harbor
     depends_on:
       - log
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "registryctl"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
 # Service: postgres — Harbor metadata DB (PostgreSQL). data/database -> data dir (rw,z); password via var.
@@ -64,9 +80,8 @@ services:
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
     container_name: harbor-db
     restart: always
-    environment:
-      - POSTGRES_PASSWORD={{ harbor_db_password }}
-      - POSTGRESQL_PASSWORD={{ harbor_db_password }}
+    env_file:
+      - {{ artifact_data_root }}/harbor/config/db/env
     volumes:
       - {{ harbor_data_volume }}/database:/var/lib/postgresql/data:rw,z
     networks:
@@ -74,8 +89,11 @@ services:
     depends_on:
       - log
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "postgresql"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
 # Service: portal — Angular web UI (served by proxy at /). Stateless.
@@ -84,64 +102,35 @@ services:
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
     container_name: harbor-portal
     restart: always
+    volumes:
+      - {{ artifact_data_root }}/harbor/config/portal/nginx.conf:/etc/nginx/nginx.conf:ro
     networks:
       - harbor
     depends_on:
       - log
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "portal"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
-# Service: core — Harbor API/UI backend. Holds admin/LDAP/SMTP/token env; data/core -> /config (rw).
+# Service: core — Harbor API/UI backend. Stateless; configuration via env_file only.
 #   Optional deploy.resources limits via harbor_core_cpu_limit/mem_limit (512M reservation).
   core:
     image: goharbor/harbor-core:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
     container_name: harbor-core
     restart: always
-    environment:
-      - PORTAL_URL=http://portal:80
-      - ADMIRALSERVER_URL=
-      - AUTH_MODE=database_auth
-      - DATABASE_TYPE=PostgreSQL
-      - POSTGRESQL_HOST=postgres
-      - POSTGRESQL_PORT=5432
-      - POSTGRESQL_USERNAME=postgres
-      - POSTGRESQL_PASSWORD={{ harbor_db_password }}
-      - POSTGRESQL_DATABASE=registry
-      - REGISTRY_CONTROLLER_URL=http://registryctl:8080
-      - UAA_CA_BUNDLE=
-      - JOBSERVICE_URL=http://jobservice:8080
-      - HARBOR_ADMIN_PASSWORD={{ harbor_admin_password }}
-      - HARBOR_ADMIN_USER={{ artifact_admin_user }}
-      - CONFIG_PATH=/config/
-      - CORE_SECRET={{ harbor_db_password }}
-      - JOBSERVICE_SECRET={{ harbor_db_password }}
-      - LOG_LEVEL=error
-      - ADMIRAL_URL=
-      - WITHNOTARY=false
-      - WITHCHARTMUSEUM=false
-      - PROJECT_CREATION_RESTRICTON=everyone  # Harbor's own env spelling (sic)
-      - AUTHMODE={{ harbor_auth_mode }}
-      - LDAP_URL={{ harbor_ldap_url }}
-      - LDAP_SEARCH_BASE={{ harbor_ldap_search_base }}
-      - LDAP_SEARCH_USER={{ harbor_ldap_search_user }}
-      - LDAP_FILTER={{ harbor_ldap_filter }}
-      - LDAP_TIMEOUT={{ harbor_ldap_timeout | default(5) }}
-      - CSRF_KEY={{ harbor_db_password }}
-      - EMAIL_HOST={{ harbor_smtp_host }}
-      - EMAIL_PORT={{ harbor_smtp_port }}
-      - EMAIL_FROM={{ harbor_smtp_from }}
-      - EMAIL_USERNAME={{ harbor_smtp_username }}
-      - EMAIL_PASSWORD={{ harbor_smtp_password | default('') }}
-      - EMAIL_SSL={{ 'true' if harbor_smtp_ssl else 'false' }}
-      - TOKEN_EXPIRATION={{ harbor_token_expiration }}
-      - REGISTRY_URL=http://registry:5000
-      - REGISTRY_STORAGE_PROVIDER_NAME=filesystem
-      - LOG_MAX_SIZE={{ harbor_log_max_size }}
+    env_file:
+      - {{ artifact_data_root }}/harbor/config/core/env
     volumes:
-      - {{ harbor_data_volume }}/core:/config/:rw
+      - {{ artifact_data_root }}/harbor/config/core/app.conf:/etc/core/app.conf:ro
+      - {{ harbor_data_volume }}/secret/core/private_key.pem:/etc/core/private_key.pem:ro
+      - {{ harbor_data_volume }}/secret/keys/secretkey:/etc/core/key:ro
+      - {{ artifact_data_root }}/harbor/config/core/certificates:/etc/core/certificates:ro
+      - {{ artifact_data_root }}/harbor/config/shared/trust-certificates:/harbor_cust_cert:ro
     networks:
       - harbor
     depends_on:
@@ -162,8 +151,11 @@ services:
           memory: 512M
 {% endif %}
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "core"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
 # Service: jobservice — async jobs (GC, replication, scan). WORKER_POOL_SIZE = worker pool (validated 1..100).
@@ -172,24 +164,23 @@ services:
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
     container_name: harbor-jobservice
     restart: always
-    environment:
-      - LOG_LEVEL=error
-      - CORE_SECRET={{ harbor_db_password }}
-      - JOBSERVICE_SECRET={{ harbor_db_password }}
-      - ADMIRAL_URL=
-      - JOB_LOG_MAX_SIZE={{ harbor_log_max_size }}
-      - WORKER_POOL_SIZE={{ harbor_jobservice_workers | default(10) }}
+    env_file:
+      - {{ artifact_data_root }}/harbor/config/jobservice/env
     volumes:
       - {{ harbor_data_volume }}/jobservice:/var/log/jobs/:rw
-      - {{ harbor_data_volume }}/jobservice/data:/var/log/jobs/data:rw
+      - {{ artifact_data_root }}/harbor/config/jobservice/config.yml:/etc/jobservice/config.yml:ro
+      - {{ artifact_data_root }}/harbor/config/shared/trust-certificates:/harbor_cust_cert:ro
     networks:
       - harbor
     depends_on:
       - log
       - core
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "jobservice"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
 # Service: redis — cache/queue broker. data/redis -> /data (rw,z); maxmemory via harbor_redis_maxmemory.
@@ -206,30 +197,32 @@ services:
     depends_on:
       - log
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "redis"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
-# Service: proxy — nginx edge (only published ports). config/proxy -> /etc/nginx (rw); TLS files
-#   mounted only when artifact_tls_cert set. HTTP always, HTTPS conditional.
+# Service: proxy — nginx edge (only published ports). config/proxy renders single nginx.conf
+#   (http file or https file by TLS) to /etc/nginx/nginx.conf:ro; cert/key under /etc/cert (ro).
   proxy:
     image: goharbor/nginx-photon:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}
     container_name: harbor-proxy
     restart: always
-    environment:
-      - LOG_PATH=/var/log/nginx
     volumes:
-      - {{ artifact_data_root }}/harbor/config/proxy/:/etc/nginx/:rw
-{% if artifact_tls_cert | length > 0 %}
-      - {{ artifact_data_root }}/harbor/config/proxy/tls.crt:/etc/nginx/tls.crt:ro
-      - {{ artifact_data_root }}/harbor/config/proxy/tls.key:/etc/nginx/tls.key:ro
+      - {{ artifact_data_root }}/harbor/config/proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - {{ artifact_data_root }}/harbor/config/shared/trust-certificates:/harbor_cust_cert:ro
+{% if harbor_tls_effective %}
+      - {{ artifact_data_root }}/harbor/config/proxy/server.crt:/etc/cert/server.crt:ro
+      - {{ artifact_data_root }}/harbor/config/proxy/server.key:/etc/cert/server.key:ro
 {% endif %}
     networks:
       - harbor
     ports:
       - "{{ artifact_http_port }}:8080"
-{% if artifact_tls_cert | length > 0 %}
+{% if harbor_tls_effective %}
       - "{{ artifact_https_port }}:8443"
 {% endif %}
     depends_on:
@@ -237,8 +230,11 @@ services:
       - core
       - portal
     logging:
-      driver: "json-file"
+      driver: "syslog"
       options:
+        syslog-address: "tcp://localhost:1514"
+        syslog-facility: "local0"
+        tag: "proxy"
         max-size: "{{ harbor_log_max_size }}"
         max-file: "{{ harbor_log_max_file }}"
 # Networks: single bridge `harbor` — services reach each other by service name (core->postgres etc.).
