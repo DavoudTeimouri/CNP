@@ -32,7 +32,5 @@ artifact_offline_tar: ""       # offline: explicit tar path on controller; overr
 #   Harbor (vendor): min 2 CPU/4GB/40GB, recommended 4 CPU/8GB/160GB.
 #   Nexus (Sonatype XS profile): 4 vCPU/16GB per node; heap+direct <= 2/3 host RAM.
 #   Disk recommendation stays artifact_min_free_gb above (default 100GB).
-artifact_recommended_cpu: "4"    # informational only (printed in deploy LOG)
-artifact_recommended_mem_gb: 8   # informational only (printed in deploy LOG)
 # Compose resource caps (deploy.resources): empty string = no cap rendered (unlimited).
 # Set any of these to enforce per-service limits on small/shared hosts.

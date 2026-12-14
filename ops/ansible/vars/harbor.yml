@@ -20,14 +20,12 @@ harbor_ldap_search_base: ""
 harbor_ldap_search_user: ""
 harbor_ldap_filter: "(objectClass=person)"
 harbor_ldap_timeout: 5             # seconds; LDAP bind/search timeout (env LDAP_TIMEOUT)
-harbor_csrf_key: ""          # empty = fall back to db password secret
 harbor_smtp_host: ""
 harbor_smtp_port: 25
 harbor_smtp_from: ""
 harbor_smtp_username: ""
 harbor_smtp_password: ""     # via -e/vault-if-enabled
 harbor_smtp_ssl: false
-harbor_smtp_identity: ""
 harbor_token_expiration: 30  # minutes
 harbor_log_max_size: "10m"
 harbor_log_max_file: "3"

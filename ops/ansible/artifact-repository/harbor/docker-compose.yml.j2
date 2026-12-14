@@ -130,14 +130,13 @@ services:
       - LDAP_SEARCH_USER={{ harbor_ldap_search_user }}
       - LDAP_FILTER={{ harbor_ldap_filter }}
       - LDAP_TIMEOUT={{ harbor_ldap_timeout | default(5) }}
-      - CSRF_KEY={{ harbor_csrf_key | default(harbor_db_password) }}
+      - CSRF_KEY={{ harbor_db_password }}
       - EMAIL_HOST={{ harbor_smtp_host }}
       - EMAIL_PORT={{ harbor_smtp_port }}
       - EMAIL_FROM={{ harbor_smtp_from }}
       - EMAIL_USERNAME={{ harbor_smtp_username }}
       - EMAIL_PASSWORD={{ harbor_smtp_password | default('') }}
       - EMAIL_SSL={{ 'true' if harbor_smtp_ssl else 'false' }}
-      - EMAIL_IDENTITY={{ harbor_smtp_identity }}
       - TOKEN_EXPIRATION={{ harbor_token_expiration }}
       - REGISTRY_URL=http://registry:5000
       - REGISTRY_STORAGE_PROVIDER_NAME=filesystem

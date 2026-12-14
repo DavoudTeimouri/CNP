@@ -14,7 +14,6 @@ nexus_docker_proxy_port: 5001
 nexus_heap_min: "4g"           # Sonatype: -Xms must equal -Xmx; 4g = 50% of 8GB RAM profile
 nexus_heap_max: "4g"
 nexus_direct_memory: "2g"        # Sonatype PostgreSQL profile: direct = 25% of host RAM
-nexus_extra_opts: ""
 nexus_extra_ports: []        # additional host ports to publish 1:1
 # nexus_anonymous_pull / blobstore / allow_http: set in Nexus UI/API (not compose env)
 nexus_cpu_limit: ""              # e.g. "4.0" (empty = unlimited)

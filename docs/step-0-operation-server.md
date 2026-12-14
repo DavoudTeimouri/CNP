@@ -170,8 +170,7 @@ Baseline variables live in `ops/ansible/vars/common.yml` (split by scope: `commo
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `os_prep_log_level` | info | debug, info, warn, error |
-| `os_prep_fail_fast` | false | stop on first task failure |
+| `log_decisions` | true | print decision LOGs (effective config, recommendations, checks); failures always stop the play |
 | `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
 | `os_prep_time_manage` | true | chrony: distro defaults kept; only NTP servers replaced (managed block in main config; Debian `/etc/chrony/sources.d/*.sources` pools backed up + disabled so they do not override) |
 | `os_prep_swap_off` | true | disable swap |
@@ -184,7 +183,7 @@ All playbooks follow unified framework:
 1. Every task registers its result
 2. Every task sets `failed_when: false`
 3. Every task has a debug log
-4. Fail fast controlled by `os_prep_fail_fast`
+4. Failures stop the play by default (only labeled probes suppress)
 5. Config overwrite prompts ask before overwriting existing files
 
 ## Maintenance

@@ -55,7 +55,7 @@
           mirrors={{ container_registry_mirrors | join(',') }};
           insecure={{ container_insecure_registries | join(',') }};
           proxy={{ container_http_proxy | default('none') }}
-      when: os_prep_log_level in ['info', 'debug']
+      when: log_decisions | bool
 
     - name: Container runtime - fail fast on invalid choice
       ansible.builtin.fail:
@@ -105,7 +105,7 @@
         msg: "WARNING: compose not found after install ({{ container_compose_check.stdout | default('missing') | truncate(80) }}) — check packages for {{ ansible_os_family }} (deploy playbooks need Compose)."
       when:
         - (container_compose_check.rc | default(1)) != 0
-        - os_prep_log_level in ['warn', 'info', 'debug']
+        - log_decisions | bool
 
     # ----- Docker config -----
     # ----- Block: Docker configuration -----

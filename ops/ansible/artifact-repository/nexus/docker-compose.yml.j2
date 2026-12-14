@@ -13,7 +13,6 @@ services:
     restart: unless-stopped
     environment:
       - INSTALL4J_ADD_VM_PARAMS=-Xms{{ nexus_heap_min }} -Xmx{{ nexus_heap_max }} -XX:MaxDirectMemorySize={{ nexus_direct_memory }} -Djava.util.prefs.userRoot=/nexus-data/javaprefs
-      - NEXUS_OPTS={{ nexus_extra_opts }}
     volumes:
       - {{ artifact_data_root }}/nexus/data:/nexus-data:rw
       - {{ artifact_data_root }}/nexus/logs:/nexus-data/log:rw

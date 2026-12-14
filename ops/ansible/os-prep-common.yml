@@ -304,7 +304,7 @@
         msg: "Chrony config check: {{ 'ok' if (chrony_config_check.rc | default(1)) == 0 else 'FAILED rc=' + ((chrony_config_check.rc | default(1)) | string) + ' ' + (chrony_config_check.stderr | default('') | truncate(200)) }}; sync: {{ (chrony_tracking.stdout | default('unavailable') | truncate(120)) }}"
       when:
         - os_prep_time_manage | bool
-        - os_prep_log_level in ['info', 'debug']
+        - log_decisions | bool
 
     - name: Disable unnecessary services
       ansible.builtin.systemd:
@@ -317,14 +317,8 @@
         - item | length > 0
         - os_prep_services_disable | length > 0
       register: disable_services_result
-      failed_when: false  # best-effort hygiene: absent optional units must not block, Warn + opt-in fail-fast below report real failures
+      failed_when: false  # best-effort hygiene: absent optional units must not block; 'Stop if...' below fails play on real failures
       changed_when: (disable_services_result.changed | default(false))
-
-    - name: LOG - Service disable results
-      ansible.builtin.debug:
-        msg: "Service {{ item.item }}: {{ 'masked' if (item.changed | default(false)) else 'already disabled' }}"
-      loop: "{{ disable_services_result.results | default([]) }}"
-      when: os_prep_log_level == 'debug'
 
     - name: Warn for service disable failures
       ansible.builtin.debug:
@@ -332,14 +326,12 @@
       loop: "{{ disable_services_result.results | default([]) }}"
       when:
         - item.failed | default(false)
-        - os_prep_log_level in ['warn', 'info', 'debug']
+        - log_decisions | bool
 
-    - name: Fail fast if service disable failed
+    - name: Stop if service disable failed
       ansible.builtin.fail:
         msg: "Service disable failed on {{ inventory_hostname }}"
-      when:
-        - disable_services_result.results | selectattr('failed') | list | length > 0
-        - os_prep_fail_fast | bool
+      when: disable_services_result.results | selectattr('failed') | list | length > 0
 
     # ----- Block: SELinux (RedHat-family only) -----
     # Description: disable SELinux on RHEL-family when os_prep_selinux_disable=true (containers
@@ -459,7 +451,7 @@
       when:
         - os_prep_swap_off | bool
         - (swapoff_result.failed | default(false)) or (fstab_result.failed | default(false))
-        - os_prep_log_level in ['warn', 'info', 'debug']
+        - log_decisions | bool
 
     # ----- Block: SSH compatibility report (read-only) -----
     # Description: reads PermitRootLogin/PasswordAuthentication/AllowUsers etc. and logs them.
@@ -479,7 +471,7 @@
     - name: LOG - SSH compatibility for this role (no changes made)
       ansible.builtin.debug:
         msg: "SSH compat (role={{ role_name | default('common') }}): {{ ssh_compat_raw.stdout | default('unreadable') | regex_replace('\\n', '; ') }} — playbook changed nothing; fix manually if Ansible cannot connect."
-      when: os_prep_log_level in ['info', 'debug']
+      when: log_decisions | bool
 
   handlers:
     - name: Restart time service

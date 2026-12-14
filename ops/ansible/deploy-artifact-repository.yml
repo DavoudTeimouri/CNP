@@ -111,14 +111,14 @@
           data_root={{ artifact_data_root }}; recommended_free_gb={{ artifact_min_free_gb }} (recommendation only);
           harbor_version={{ harbor_version_effective }}; nexus_version={{ nexus_version_effective }};
           config_overwrite={{ artifact_config_overwrite }};
-          resources_recommended=cpu{{ artifact_recommended_cpu | default('4') }}/mem{{ artifact_recommended_mem_gb | default(8) }}GB
+          resources_recommended=cpu4/mem8GB
           (Harbor vendor: 4CPU/8GB/160GB disc; Nexus Sonatype XS: 4vCPU/16GB, heap+direct<=2/3 RAM);
           harbor_workers={{ harbor_jobservice_workers | default(10) }};
           nexus_heap={{ nexus_heap_min }}/{{ nexus_heap_max }} direct={{ nexus_direct_memory }};
           compose_limits harbor_core_cpu={{ harbor_core_cpu_limit | default('unlimited') }} mem={{ harbor_core_mem_limit | default('unlimited') }},
           nexus_cpu={{ nexus_cpu_limit | default('unlimited') }} mem={{ nexus_mem_limit | default('unlimited') }};
           upstreams={{ artifact_upstreams | map(attribute='name') | join(',') }}
-      when: os_prep_log_level in ['info', 'debug']
+      when: log_decisions | bool
 
     - name: Artifact - skipped by user choice
       ansible.builtin.debug:
@@ -153,7 +153,7 @@
           {{ ((ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_available') | first | default(0) | int) / 1000000000) | round(1) }} GB;
           recommended ≥ {{ artifact_min_free_gb }} GB for artifact data.
           Deploy continues regardless — enlarge disk if images/data will exceed this.
-      when: os_prep_log_level in ['info', 'debug']
+      when: log_decisions | bool
 
     # ----- Block: Preflight (recommendation only — never blocks) -----
     # Description: fresh hardware facts for free-disk recommendation (artifact_min_free_gb,
@@ -175,7 +175,7 @@
         msg: "Artifact ports check: {{ 'ok' if artifact_ports_result is succeeded else 'ports in use or unreachable - check listeners before deploy' }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
-        - os_prep_log_level in ['info', 'debug']
+        - log_decisions | bool
 
     # ----- Container runtime (prepared separately; see os-prep-container-runtime.yml) -----
     - name: Artifact - check container runtime present
@@ -196,7 +196,7 @@
           (customize bridge/pool/mtu/log vars in vars/runtime.yml). Deploy assumes runtime ready.
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
-        - os_prep_log_level in ['info', 'debug']
+        - log_decisions | bool
 
     # ----- Compose/config overwrite handling (framework pattern) -----
     # ----- Block: Data dirs + overwrite framework -----
@@ -381,7 +381,7 @@
         msg: "Artifact repository ready: {{ 'ok' if artifact_wait_result is succeeded else 'NOT READY - check compose logs in ' + artifact_compose_dir }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
-        - os_prep_log_level in ['info', 'debug']
+        - log_decisions | bool
 
     - name: LOG - How to use this artifact repository (Harbor)
       ansible.builtin.debug:
