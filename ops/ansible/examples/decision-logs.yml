@@ -1,0 +1,120 @@
+# Optional decision LOGs — EXAMPLES/BEST PRACTICE (not loaded by any playbook).
+# Description: copy-pasteable debug tasks that were removed from the playbooks to keep
+#   them small. They print decision-only information Ansible does not show itself:
+#   effective config, recommendations, probe results, and first-use guidance.
+# Usage: copy a task into your playbook after its register/probe task, adjust `when:`,
+#   or include this file with include_tasks where the variables below are defined.
+#   These examples assume the same registered results/vars as the upstream playbooks
+#   (artifact_*_result,*_effective, chrony_*, ssh_compat_raw, container_*_check).
+# Notes: playbooks print Ansible's own ok/changed/failed/skipped — do not duplicate that.
+
+# --- Deploy: effective configuration ---
+- name: LOG - Effective configuration (customize via -e or vars/*.yml)
+  ansible.builtin.debug:
+    msg: >-
+      Artifact manager={{ artifact_manager_effective }};
+      hostname={{ artifact_hostname }}; ports http={{ artifact_http_port }} https={{ artifact_https_port }};
+      data_root={{ artifact_data_root }}; recommended_free_gb={{ artifact_min_free_gb }} (recommendation only);
+      harbor_version={{ harbor_version_effective }}; nexus_version={{ nexus_version_effective }};
+      config_overwrite={{ artifact_config_overwrite }};
+      resources_recommended=cpu4/mem8GB
+      (Harbor vendor: 4CPU/8GB/160GB disc; Nexus Sonatype XS: 4vCPU/16GB, heap+direct<=2/3 RAM);
+      harbor_workers={{ harbor_jobservice_workers | default(10) }};
+      nexus_heap={{ nexus_heap_min }}/{{ nexus_heap_max }} direct={{ nexus_direct_memory }};
+      compose_limits harbor_core_cpu={{ harbor_core_cpu_limit | default('unlimited') }} mem={{ harbor_core_mem_limit | default('unlimited') }},
+      nexus_cpu={{ nexus_cpu_limit | default('unlimited') }} mem={{ nexus_mem_limit | default('unlimited') }};
+      upstreams={{ artifact_upstreams | map(attribute='name') | join(',') }}
+
+# --- Deploy: image source ---
+- name: LOG - Image source (online pull vs offline tar)
+  ansible.builtin.debug:
+    msg: >-
+      Image source={{ artifact_image_source_effective }};
+      offline_tar={{ artifact_offline_tar_found | default('none') }};
+      chicken-and-egg: first manager install needs Internet OR a pre-exported tar
+      (docker save ... -o {{ artifact_manager_effective }}-{{ harbor_version_effective if artifact_manager_effective == 'harbor' else nexus_version_effective }}.tar
+      on a connected machine, copy to controller, replay with artifact_image_source=offline)
+  when: artifact_manager_effective in ['harbor', 'nexus']
+
+# --- Deploy: disk recommendation (needs ansible_mounts hardware facts gathered first) ---
+- name: LOG - Artifact disk recommendation (not enforced)
+  ansible.builtin.debug:
+    msg: >-
+      RECOMMENDATION (not enforced): free disk on / is
+      {{ ((ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_available') | first | default(0) | int) / 1000000000) | round(1) }} GB;
+      recommended ≥ {{ artifact_min_free_gb }} GB for artifact data.
+      Deploy continues regardless — enlarge disk if images/data will exceed this.
+
+# --- Deploy: ports preflight result (after wait_for probe) ---
+- name: LOG - Artifact ports check result
+  ansible.builtin.debug:
+    msg: "Artifact ports check: {{ 'ok' if artifact_ports_result is succeeded else 'ports in use or unreachable - check listeners before deploy' }}"
+  when:
+    - artifact_manager_effective in ['harbor', 'nexus']
+
+# --- Deploy: runtime presence hint (after docker/podman --version probe) ---
+- name: LOG - Artifact runtime hint
+  ansible.builtin.debug:
+    msg: >-
+      Container runtime check: {{ artifact_runtime_check.stdout | default('not found') | truncate(120) }}.
+      If missing, run first from Operation Server:
+      ansible-playbook -i inventory.yml ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker|podman
+      -e container_insecure_registries='["{{ artifact_hostname }}"]'
+      -e container_registry_mirrors='["https://{{ artifact_hostname }}"]'
+      (customize bridge/pool/mtu/log vars in vars/runtime.yml). Deploy assumes runtime ready.
+  when:
+    - artifact_manager_effective in ['harbor', 'nexus']
+
+# --- Deploy: ready check (after wait_for manager) ---
+- name: LOG - Artifact repository ready result
+  ansible.builtin.debug:
+    msg: "Artifact repository ready: {{ 'ok' if artifact_wait_result is succeeded else 'NOT READY - check compose logs in ' + artifact_compose_dir }}"
+  when:
+    - artifact_manager_effective in ['harbor', 'nexus']
+
+# --- Deploy: first-use guidance (Harbor) ---
+- name: LOG - How to use this artifact repository (Harbor)
+  ansible.builtin.debug:
+    msg: >-
+      Harbor at https://{{ artifact_hostname }} (admin user {{ artifact_admin_user }}, password via -e/vault-if-enabled).
+      1) Login web UI, create project (e.g. library). 2) Add proxy-cache replication for each upstream:
+      {{ artifact_upstreams | map(attribute='name') | join(', ') }} (project -> Replication -> New rule -> proxy cache).
+      3) Push: docker login {{ artifact_hostname }}; docker tag IMAGE {{ artifact_hostname }}/<project>/IMAGE:TAG; docker push {{ artifact_hostname }}/<project>/IMAGE:TAG.
+      4) Later steps use artifact_url=https://{{ artifact_hostname }}, artifact_insecure=false.
+  when: artifact_manager_effective == 'harbor'
+
+# --- Deploy: first-use guidance (Nexus) ---
+- name: LOG - How to use this artifact repository (Nexus)
+  ansible.builtin.debug:
+    msg: >-
+      Nexus at http://{{ artifact_hostname }}:8081 (initial admin password: cat {{ artifact_data_root }}/nexus/data/admin.password).
+      1) Create docker hosted repo (port {{ nexus_docker_hosted_port }}) and docker proxy repos for:
+      {{ artifact_upstreams | map(attribute='name') | join(', ') }} (port {{ nexus_docker_proxy_port }}).
+      2) Enable anonymous pull if needed. 3) Push: docker login {{ artifact_hostname }}:{{ nexus_docker_hosted_port }}; docker push {{ artifact_hostname }}:{{ nexus_docker_hosted_port }}/<repo>/IMAGE:TAG.
+      4) Later steps use artifact_url=http://{{ artifact_hostname }}:{{ nexus_docker_hosted_port }}, artifact_insecure=true.
+  when: artifact_manager_effective == 'nexus'
+
+# --- Runtime: effective configuration ---
+- name: LOG - Effective runtime configuration (customize via -e or vars/*.yml)
+  ansible.builtin.debug:
+    msg: >-
+      Runtime={{ container_runtime_effective }};
+      bridge={{ container_bridge_network }};
+      pool={{ container_default_pool }}/{{ container_default_pool_size }};
+      mtu={{ container_mtu }}; storage={{ container_storage_driver }};
+      log={{ container_log_driver }} {{ container_log_max_size }}x{{ container_log_max_file }};
+      mirrors={{ container_registry_mirrors | join(',') }};
+      insecure={{ container_insecure_registries | join(',') }};
+      proxy={{ container_http_proxy | default('none') }}
+
+# --- Common: chrony validation (needs chrony_config_check + chrony_tracking registers) ---
+- name: LOG - Chrony validation result
+  ansible.builtin.debug:
+    msg: "Chrony config check: {{ 'ok' if (chrony_config_check.rc | default(1)) == 0 else 'FAILED rc=' + ((chrony_config_check.rc | default(1)) | string) + ' ' + (chrony_config_check.stderr | default('') | truncate(200)) }}; sync: {{ (chrony_tracking.stdout | default('unavailable') | truncate(120)) }}"
+  when:
+    - os_prep_time_manage | bool
+
+# --- Common: SSH compatibility report (needs ssh_compat_raw register) ---
+- name: LOG - SSH compatibility for this role (no changes made)
+  ansible.builtin.debug:
+    msg: "SSH compat (role={{ role_name | default('common') }}): {{ ssh_compat_raw.stdout | default('unreadable') | regex_replace('\\n', '; ') }} — playbook changed nothing; fix manually if Ansible cannot connect."

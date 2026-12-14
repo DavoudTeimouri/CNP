@@ -27,17 +27,6 @@
     role_name: artifact-repository
 
   pre_tasks:
-    - name: LOG - Artifact-repository role prep start
-      ansible.builtin.debug:
-        msg: "=== Artifact-repository role OS preparation started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
-      run_once: true
-      delegate_to: localhost
-
-  tasks:
-    # ----- Block: Artifact-repository role extras -----
-    # Description: assert role vars exist, install role packages, enable role services,
-    #   apply sysctl/artifact-repository.yml, vm.max_map_count only-if-low floor.
-    #   Role packages/services currently empty (runtime comes from Block 2, not here).
     - name: Artifact-repository role - assert role vars present
       ansible.builtin.assert:
         that:

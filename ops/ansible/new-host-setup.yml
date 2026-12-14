@@ -62,7 +62,6 @@
   register: new_host_sysctl_result
   changed_when: new_host_sysctl_result.changed | default(false)
 
-- name: New host - log role setup summary
+- name: New host - setup summary
   ansible.builtin.debug:
     msg: "New host {{ inventory_hostname }} role {{ new_host_role }} setup complete: {{ (new_host_packages_result.changed | default(false)) | ternary('packages changed','packages ok') }}, {{ ((new_host_services_result.results | default([])) | selectattr('changed') | list | length) | default(0) }} services started, {{ ((new_host_sysctl_result.results | default([])) | selectattr('changed') | list | length) | default(0) }} sysctl applied"
-  when: log_decisions | bool

@@ -17,17 +17,6 @@
     - vars/common.yml
 
   pre_tasks:
-    - name: LOG - Playbook start
-      ansible.builtin.debug:
-        msg: "=== OS Preparation started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
-      run_once: true
-      delegate_to: localhost
-
-  tasks:
-    # ----- Block: OS family facts -----
-    # Description: derive os_prep_is_rhel/is_debian + chrony family names (package/service/
-    #   config path differ: Debian chrony+/etc/chrony/chrony.conf, RedHat chronyd+/etc/chrony.conf).
-    #   All later family branches key off these facts; *_effective vars overridable via -e.
     - name: Set OS family facts
       ansible.builtin.set_fact:
         os_prep_is_rhel: "{{ ansible_os_family == 'RedHat' }}"
@@ -299,13 +288,6 @@
       failed_when: false  # advisory only: sync state never blocks prep
       when: os_prep_time_manage | bool
 
-    - name: LOG - Chrony validation result
-      ansible.builtin.debug:
-        msg: "Chrony config check: {{ 'ok' if (chrony_config_check.rc | default(1)) == 0 else 'FAILED rc=' + ((chrony_config_check.rc | default(1)) | string) + ' ' + (chrony_config_check.stderr | default('') | truncate(200)) }}; sync: {{ (chrony_tracking.stdout | default('unavailable') | truncate(120)) }}"
-      when:
-        - os_prep_time_manage | bool
-        - log_decisions | bool
-
     - name: Disable unnecessary services
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -326,7 +308,6 @@
       loop: "{{ disable_services_result.results | default([]) }}"
       when:
         - item.failed | default(false)
-        - log_decisions | bool
 
     - name: Stop if service disable failed
       ansible.builtin.fail:
@@ -451,7 +432,6 @@
       when:
         - os_prep_swap_off | bool
         - (swapoff_result.failed | default(false)) or (fstab_result.failed | default(false))
-        - log_decisions | bool
 
     # ----- Block: SSH compatibility report (read-only) -----
     # Description: reads PermitRootLogin/PasswordAuthentication/AllowUsers etc. and logs them.
@@ -468,12 +448,6 @@
       changed_when: false
       failed_when: false  # read-only probe: missing sshd_config/settings are reported, never a prep failure
 
-    - name: LOG - SSH compatibility for this role (no changes made)
-      ansible.builtin.debug:
-        msg: "SSH compat (role={{ role_name | default('common') }}): {{ ssh_compat_raw.stdout | default('unreadable') | regex_replace('\\n', '; ') }} — playbook changed nothing; fix manually if Ansible cannot connect."
-      when: log_decisions | bool
-
-  handlers:
     - name: Restart time service
       ansible.builtin.systemd:
         name: "{{ os_prep_time_svc_effective }}"

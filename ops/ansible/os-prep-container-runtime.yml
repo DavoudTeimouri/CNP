@@ -22,16 +22,6 @@
     container_runtime_choice: "{{ container_runtime | default('prompt') }}"
 
   pre_tasks:
-    - name: LOG - Container runtime prep start
-      ansible.builtin.debug:
-        msg: "=== Container runtime preparation started on {{ inventory_hostname }} at {{ ansible_date_time.iso8601 }} ==="
-      run_once: true
-      delegate_to: localhost
-
-  tasks:
-    # ----- Block: Runtime choice -----
-    # Description: prompt (1 Docker / 2 Podman) or preset -e container_runtime=...; resolves
-    #   to container_runtime_effective and fails fast on invalid values before touching anything.
     - name: Container runtime - prompt user to choose runtime
       ansible.builtin.pause:
         prompt: "Container runtime: [1] Docker [2] Podman [1]: "
@@ -43,19 +33,6 @@
         container_runtime_effective: >-
           {{ {'1': 'docker', '2': 'podman', '': 'docker', 'docker': 'docker', 'podman': 'podman'}
              [((container_choice_prompt.user_input | default('1') if container_choice_prompt is defined else '1') | string | lower) if container_runtime_choice == 'prompt' else container_runtime_choice | lower] | default('invalid') }}
-
-    - name: LOG - Effective runtime configuration (customize via -e or vars/*.yml)
-      ansible.builtin.debug:
-        msg: >-
-          Runtime={{ container_runtime_effective }};
-          bridge={{ container_bridge_network }};
-          pool={{ container_default_pool }}/{{ container_default_pool_size }};
-          mtu={{ container_mtu }}; storage={{ container_storage_driver }};
-          log={{ container_log_driver }} {{ container_log_max_size }}x{{ container_log_max_file }};
-          mirrors={{ container_registry_mirrors | join(',') }};
-          insecure={{ container_insecure_registries | join(',') }};
-          proxy={{ container_http_proxy | default('none') }}
-      when: log_decisions | bool
 
     - name: Container runtime - fail fast on invalid choice
       ansible.builtin.fail:
@@ -100,18 +77,6 @@
       changed_when: false
       failed_when: false  # probe: missing Compose is warned (next task), not hidden
 
-    - name: Container runtime - warn if compose missing
-      ansible.builtin.debug:
-        msg: "WARNING: compose not found after install ({{ container_compose_check.stdout | default('missing') | truncate(80) }}) — check packages for {{ ansible_os_family }} (deploy playbooks need Compose)."
-      when:
-        - (container_compose_check.rc | default(1)) != 0
-        - log_decisions | bool
-
-    # ----- Docker config -----
-    # ----- Block: Docker configuration -----
-    # Description: /etc/docker dirs, daemon.json (stat -> prompt before overwrite -> render with
-    #   backup, handler restarts Docker), optional proxy drop-in, enable+start docker service.
-    #   daemon.json carries log/storage drivers, bip+pools, MTU, mirrors/insecure registries.
     - name: Docker - create config/data dirs
       ansible.builtin.file:
         path: "{{ item }}"

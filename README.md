@@ -12,7 +12,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 - **One control node does everything.** The *Operation Server* (Step 0) runs every playbook over SSH. Workstations never deploy anything directly.
 - **Bootstrap is one script.** `ops/bootstrap-op-server.sh` turns a fresh VM into a control node: checks required repositories first, installs Ansible, workspace, and SSH (vault optional). No extra user — root via `sudo su -`.
 - **Playbooks are role-based.** `os-prep-common.yml` prepares any server by role; later steps (`deploy-artifact-repository.yml`, …) each own one layer. Skippable steps install nothing and just document the conventions later steps consume.
-- **Safety by construction.** Preflight checks before installs, prompts before overwrites, timestamped backups, per-task logging with optional fail-fast.
+- **Safety by construction.** Preflight checks before installs, prompts before overwrites, timestamped backups. Failures stop the play. (Decision LOGs are opt-in examples in `ops/ansible/examples/` — playbooks stay small.)
 - **Per-host projects.** Whatever a step deploys lives on *that step's host* under `/workspace/projects/<project-name>/` — data, config, logs, and container bind mounts stay host-visible folders. Nothing project-specific is stored on the Operation Server except the guide and playbooks themselves (`/workspace/ansible/`).
 - **Offline-capable by design.** Internet-first defaults, internal-mirror presets for OS packages, and tarball-based first installs where an artifact repository must exist before it can serve images.
 

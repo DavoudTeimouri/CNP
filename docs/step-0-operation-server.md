@@ -170,21 +170,18 @@ Baseline variables live in `ops/ansible/vars/common.yml` (split by scope: `commo
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `log_decisions` | true | print decision LOGs (effective config, recommendations, checks); failures always stop the play |
+| — | — | No log-level variable: Ansible prints ok/changed/failed; decision dumps live in `ops/ansible/examples/decision-logs.yml` (opt-in copy-paste) |
 | `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
 | `os_prep_time_manage` | true | chrony: distro defaults kept; only NTP servers replaced (managed block in main config; Debian `/etc/chrony/sources.d/*.sources` pools backed up + disabled so they do not override) |
 | `os_prep_swap_off` | true | disable swap |
 
-## Mandatory Logging & Error Handling
-<!-- Section: Mandatory Logging & Error Handling -->
+## Logging & Error Handling
 
-All playbooks follow unified framework:
-
-1. Every task registers its result
-2. Every task sets `failed_when: false`
-3. Every task has a debug log
-4. Failures stop the play by default (only labeled probes suppress)
-5. Config overwrite prompts ask before overwriting existing files
+Playbooks stay small: no LOG echo tasks (Ansible prints `ok/changed/failed/skipped` + recap).
+Decision-only dumps (effective config, chrony validation, SSH report, recommendations) were
+moved to opt-in examples in `ops/ansible/examples/decision-logs.yml` — copy into your playbook
+if you want them. Failures stop the play by default; only labeled probes/advisory checks suppress.
+Config overwrite prompts ask before overwriting existing files
 
 ## Maintenance
 <!-- Section: Maintenance -->
