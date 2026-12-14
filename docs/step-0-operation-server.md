@@ -129,7 +129,6 @@ Create `inventory.yml` at repo root:
 all:
   vars:
     ansible_user: root          # or your sudoer user; playbooks use become: yes
-    ansible_become: true
   children:
     operation_server:
       hosts:

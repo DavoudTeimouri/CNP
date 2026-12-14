@@ -9,7 +9,7 @@
 # Description: user-chosen version (latest default), data volume, secrets (empty = refuse), auth/LDAP/SMTP.
 # Harbor — version is USER-chosen (prompt default: latest). Supported versions documented in docs/step-1-artifact-repository.md; override with -e harbor_version=<x.y.z|latest>
 harbor_version: "latest"
-harbor_data_volume: "/workspace/projects/harbor/data"
+harbor_data_volume: "{{ artifact_data_root }}/harbor/data"
 harbor_admin_password: "{{ artifact_admin_password }}"
 harbor_db_password: ""       # via -e/vault-if-enabled
 harbor_redis_password: ""    # via -e/vault-if-enabled; empty = no auth args rendered

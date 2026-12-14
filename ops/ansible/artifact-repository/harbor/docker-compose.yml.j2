@@ -12,7 +12,6 @@ services:
     container_name: harbor-log
     restart: always
     volumes:
-      - {{ harbor_data_volume }}/logs:/var/log/docker/:rw
       - {{ harbor_data_volume }}/logs:/var/log/:rw
     networks:
       - harbor

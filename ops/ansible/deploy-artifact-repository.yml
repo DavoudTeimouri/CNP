@@ -249,8 +249,8 @@
         group: root
         mode: "0600"
       loop:
-        - { content: "{{ artifact_tls_cert }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.crt" }
-        - { content: "{{ artifact_tls_key }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.key" }
+        - { content: "{{ artifact_tls_cert | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.crt" }
+        - { content: "{{ artifact_tls_key | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/tls.key" }
       when:
         - artifact_manager_effective == 'harbor'
         - artifact_tls_cert | length > 0

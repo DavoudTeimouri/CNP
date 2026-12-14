@@ -17,7 +17,7 @@ Playbook asks (preset to skip asking with `-e artifact_manager=...`):
 
 > **Proxy-only need?** If all you need is an egress cache/proxy (not an artifact repository), install Squid yourself as a simple OS-package proxy (`apt/dnf install squid`, enable service, point clients' `http_proxy`/`https_proxy` at it). This repo does not deploy Squid — Harbor/Nexus above are the supported artifact managers.
 
-All customization variables are printed at play start. Override with `-e` or the split files in `ops/ansible/vars/` (`artifact.yml` common, `harbor.yml`/`nexus.yml` per manager) — full candidate set:
+Override with `-e` or the split files in `ops/ansible/vars/` (`artifact.yml` common, `harbor.yml`/`nexus.yml` per manager) — full candidate set (decision dumps are opt-in examples, see [Simplification guide](simplification-guide.md)):
 
 - **Common:** `artifact_hostname`, `artifact_http_port`/`artifact_https_port`, `artifact_data_root` (`/workspace/projects`), `artifact_min_free_gb`, `artifact_config_overwrite`, `artifact_admin_user`/`artifact_admin_password` (via `-e`/vault-if-enabled), `artifact_upstreams`, `artifact_image_source`, `artifact_offline_dir`/`artifact_offline_tar`
 - **Harbor:** `harbor_version`, `harbor_data_volume`, `harbor_db_password`/`harbor_redis_password` (vault), `harbor_auth_mode` + `harbor_ldap_*`, `harbor_smtp_*` (password via `-e`/vault-if-enabled), `harbor_token_expiration`, `harbor_log_max_size`/`harbor_log_max_file`, `harbor_redis_maxmemory`, `harbor_jobservice_workers`, `harbor_core_cpu_limit`/`harbor_core_mem_limit`, quotas/scan policy vars
@@ -35,7 +35,7 @@ Role wrapper imports `os-prep-common.yml` first, then container-runtime infrastr
 
 Artifact-repository sysctl (trimmed to non-default values only): bridge/ip forwarding (`net.ipv4.ip_forward`, `bridge-nf-call-*`, default OFF) for container networking; ingress backlog/port-range for push/pull bursts; `vm.overcommit_memory=1`, `vm.swappiness=10` for DB/cache stability. `vm.max_map_count` applied only-if-low (floor 262144, never lowers higher defaults). Keys matching modern distro defaults (`somaxconn=4096`, `tcp_tw_reuse=2`, `fs.file-max`/`nr_open`, RAM-scaled `tcp_max_syn_backlog`) are intentionally omitted.
 
-Deploy playbook prints a disk **recommendation** (`artifact_min_free_gb`, default 100 GB — informational only, never blocks deploy), checks artifact ports free, and checks container runtime is present (does not install it ad hoc — the prep wrapper above already installed it via `os-prep-container-runtime.yml`; standalone prep: [Container Runtime Preparation](container-runtime.md)).
+Deploy playbook checks disk (`artifact_min_free_gb`, default 100 GB — informational only, never blocks), artifact ports free, and container runtime presence (does not install it ad hoc — the prep wrapper above already installed it via `os-prep-container-runtime.yml`; standalone prep: [Container Runtime Preparation](container-runtime.md)).
 
 ## Resource recommendations
 <!-- Section: Resource recommendations -->
@@ -114,7 +114,7 @@ Update this table whenever defaults or tested pins change. `latest` floats — p
 - **Online (default `artifact_image_source=auto`):** target pulls user-chosen-version images (`latest` by default) from Docker Hub directly. Works when the target has Internet (or an apt/proxy path) — no registry needed yet.
 - **Offline tarball:** on any connected machine, export once: `docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'goharbor|sonatype') -o harbor-2.13.2.tar` (adjust name/version), copy the tar to the controller, then replay with `-e artifact_image_source=offline` (tar under `{{ artifact_data_root }}/<manager>/images/` or set `artifact_offline_dir`/`artifact_offline_tar`). Playbook `docker load`s it and renders `pull_policy: never`, so Compose never touches the network.
 
-If neither path works (no Internet, no tarball), the playbook logs exactly that and installs nothing usable — fix connectivity or supply the tar, then re-run.
+If neither path works (no Internet, no tarball), compose fails on pull — fix connectivity or supply the tar, then re-run.
 
 ## Use it
 <!-- Section: Use it -->
@@ -122,4 +122,4 @@ If neither path works (no Internet, no tarball), the playbook logs exactly that 
 - **Harbor:** login at `https://{{ artifact_hostname }}`, create a project, add proxy-cache replication rules for upstreams in `artifact_upstreams` (Docker Hub, Quay by default; list grows during the project), then `docker login`, tag, and push images.
 - **Nexus:** initial admin password in `{{ artifact_data_root }}/nexus/data/admin.password`; create docker hosted/proxy repositories for each upstream, then push/pull via the configured ports.
 
-Skip mode prints the `artifact_url` / insecure / credential conventions later steps will consume.
+Skip mode reports the `artifact_url` / insecure / credential conventions later steps will consume (in play output).

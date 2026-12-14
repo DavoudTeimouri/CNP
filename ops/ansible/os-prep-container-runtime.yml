@@ -66,7 +66,7 @@
     #   then actually verify Compose exists (docker compose / podman-compose) — probe result in recap.
     - name: Container runtime - install packages
       ansible.builtin.package:
-        name: "{{ container_runtime_packages[container_runtime_effective][ansible_os_family] | default([]) }}"
+        name: "{{ (container_runtime_packages.get(container_runtime_effective, {})).get(ansible_os_family, []) }}"
         state: present
       register: container_pkg_result
       changed_when: container_pkg_result.changed | default(false)
