@@ -88,7 +88,7 @@ Every host is prepared in the same dependency order — pick by **host type**, n
 | **Artifact-repository target** (Step 1) | 1. `ops/ansible/os-prep-artifact-repository.yml -l <host>` (= common → runtime → role, one command) → 2. `ops/ansible/deploy-artifact-repository.yml -l <host>` (Harbor/Nexus/skip) | **Yes** — step 1 imports `os-prep-container-runtime.yml`, which installs Docker/Podman packages + Compose and renders daemon/registries config. |
 | **Any other container host** (future roles) | 1. `ops/ansible/os-prep-common.yml -l <host>` (common baseline) → 2. `ops/ansible/os-prep-container-runtime.yml -l <host> -e container_runtime=docker\|podman` (**installs** runtime) → 3. role wrapper / deploy playbook for that role | **Yes** — step 2 is the runtime install step. |
 
-Rule: **if a role needs containers, its wrapper must import `os-prep-container-runtime.yml` before the role's deploy playbook runs** (common → runtime → role → deploy). Deploy playbooks never install Docker/Podman ad hoc — they only check `docker/podman --version` and log the exact prep command if missing. For a proxy-only host (e.g. Squid via OS packages), no runtime is needed — but this repo does not automate that; see Step 1 note.
+Rule: **if a role needs containers, its wrapper must import `os-prep-container-runtime.yml` before the role's deploy playbook runs** (common → runtime → role → deploy). Deploy playbooks never install Docker/Podman ad hoc — they only check `docker/podman --version` (prep command in `docs/container-runtime.md` / examples). For a proxy-only host (e.g. Squid via OS packages), no runtime is needed — but this repo does not automate that; see Step 1 note.
 
 ## Inventory and host roles
 <!-- Section: Inventory and host roles -->

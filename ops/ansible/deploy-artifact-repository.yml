@@ -261,7 +261,7 @@
         that:
           - harbor_admin_password | length > 0
           - harbor_db_password | length > 0
-        fail_msg: "Set artifact_admin_password and harbor_db_password via -e (or vault if enabled: group_vars/all/vault.yml). Refusing to deploy Harbor with empty passwords."
+        fail_msg: "Set artifact_admin_password (maps to harbor_admin_password) and harbor_db_password via -e (or vault if enabled: group_vars/all/vault.yml). Refusing to deploy Harbor with empty passwords."
       when: artifact_manager_effective == 'harbor'
       register: artifact_secrets_result
 

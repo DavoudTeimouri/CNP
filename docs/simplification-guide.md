@@ -43,7 +43,7 @@ Notes:
 
 ```bash
 python3 ops/ansible/vars-failure-policy-check.py
-# OK: 92 vars split once; 12 annotated failure suppressions
+# OK: 93 vars split once; 12 annotated failure suppressions
 ```
 
 ### Migration
@@ -126,7 +126,7 @@ Limits to know: HTTPS is pass-through (`CONNECT`, no caching); put package-aware
 
 ### After
 
-Playbooks contain **zero** `LOG -` tasks (1299 → 1122 lines across the 5 play files). Remaining `debug` tasks are only functional warnings that fire on failure (service-disable/swap warnings), the skip explanation, and the new-host summary.
+Playbooks contain **zero** `LOG -` tasks (was 1299 lines across the 5 play files before removal; see `wc -l ops/ansible/*.yml` for current size). Remaining `debug` tasks are only functional warnings that fire on failure (service-disable/swap warnings), the skip explanation, and the new-host summary.
 
 The decision dumps moved, verbatim in substance, to **`ops/ansible/examples/decision-logs.yml`** (11 tasks). That file is loaded by nothing. To use one:
 
