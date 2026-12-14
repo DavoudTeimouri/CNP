@@ -22,7 +22,7 @@ services:
       - "{{ nexus_docker_proxy_port }}:{{ nexus_docker_proxy_port }}"
 {% if nexus_extra_ports | length > 0 %}
 {% for port in nexus_extra_ports %}
-      - "{{ port }}:{{ port }}"
+      - "{{ port }}"
 {% endfor %}
 {% endif %}
 {% if (nexus_cpu_limit | default('') | length) > 0 or (nexus_mem_limit | default('') | length) > 0 %}
