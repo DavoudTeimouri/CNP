@@ -167,14 +167,27 @@
 
     - name: Artifact - stat compose/config files
       ansible.builtin.stat:
-        path: "{{ artifact_compose_dir }}/{{ item }}"
-      loop: "{{ ['docker-compose.yml'] }}"
+        path: "{{ artifact_data_root }}/harbor/{{ item.path }}"
+      loop:
+        - { path: "docker-compose.yml", rel: "docker-compose.yml" }
+        - { path: "config/registry/config.yml", rel: "config/registry/config.yml" }
+        - { path: "config/core/env", rel: "config/core/env" }
+        - { path: "config/core/app.conf", rel: "config/core/app.conf" }
+        - { path: "config/db/env", rel: "config/db/env" }
+        - { path: "config/jobservice/env", rel: "config/jobservice/env" }
+        - { path: "config/jobservice/config.yml", rel: "config/jobservice/config.yml" }
+        - { path: "config/registryctl/env", rel: "config/registryctl/env" }
+        - { path: "config/registryctl/config.yml", rel: "config/registryctl/config.yml" }
+        - { path: "config/portal/nginx.conf", rel: "config/portal/nginx.conf" }
+        - { path: "config/log/logrotate.conf", rel: "config/log/logrotate.conf" }
+        - { path: "config/log/rsyslog_docker.conf", rel: "config/log/rsyslog_docker.conf" }
+        - { path: "config/proxy/nginx.conf", rel: "config/proxy/nginx.conf" }
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_conf_exists
 
     - name: Artifact - prompt before overwrite
       ansible.builtin.pause:
-        prompt: "Config {{ artifact_compose_dir }}/{{ item.item | default('docker-compose.yml') | basename }} already exists. Overwrite? (yes/no): "
+        prompt: "Config {{ item.item.rel | default('docker-compose.yml') }} already exists. Overwrite? (yes/no): "
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
@@ -184,7 +197,7 @@
 
     - name: Artifact - default overwrite decisions for new files
       ansible.builtin.set_fact:
-        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item | default('docker-compose.yml')) | basename: 'yes' }) }}"
+        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item.rel | default('docker-compose.yml')): 'yes' }) }}"
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
@@ -193,7 +206,7 @@
 
     - name: Artifact - overwrite decisions from config var
       ansible.builtin.set_fact:
-        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item | default('docker-compose.yml')) | basename: artifact_config_overwrite }) }}"
+        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ (item.item.rel | default('docker-compose.yml')): artifact_config_overwrite }) }}"
       loop: "{{ artifact_conf_exists.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
@@ -202,7 +215,7 @@
 
     - name: Artifact - overwrite decisions from prompt answers
       ansible.builtin.set_fact:
-        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ ((item.item.item if item.item is mapping else item.item) | default('docker-compose.yml')) | basename: (item.user_input | default('no') | lower) }) }}"
+        artifact_conf_overwrites: "{{ artifact_conf_overwrites | default({}) | combine({ ((item.item.item.rel if item.item is mapping and item.item.item is mapping else item.item.rel if item.item is mapping else 'docker-compose.yml') | default('docker-compose.yml')): (item.user_input | default('no') | lower) }) }}"
       loop: "{{ artifact_conf_prompt.results | default([]) }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
@@ -392,10 +405,12 @@
         - artifact_manager_effective == 'harbor'
         - item.stat.exists | default(false)
 
-    - name: Harbor - generate registry htpasswd (10000:10000, 0600)
+    - name: Harbor - generate registry htpasswd (10000:10000, 0600; only if missing or secret changed)
       ansible.builtin.command: >-
         htpasswd -bcB {{ harbor_data_volume }}/secret/registry/passwd
         harbor_registry_user {{ harbor_registry_password_effective }}
+      args:
+        creates: "{{ harbor_data_volume }}/secret/registry/passwd"
       when:
         - artifact_manager_effective == 'harbor'
         - not ansible_check_mode
@@ -462,7 +477,7 @@
         - { src: "artifact-repository/harbor/config-templates/log/rsyslog_docker.conf.j2", dest: "config/log/rsyslog_docker.conf" }
       when:
         - artifact_manager_effective == 'harbor'
-        - artifact_conf_overwrites[(item.dest | basename)] | default('yes') == 'yes'
+        - artifact_conf_overwrites[item.dest] | default('yes') == 'yes'
       register: harbor_config_render_result
       changed_when: (harbor_config_render_result.results | default([]) | selectattr('changed', 'true') | list | length) > 0
 
@@ -475,7 +490,7 @@
         mode: "0600"
       when:
         - artifact_manager_effective == 'harbor'
-        - (artifact_conf_overwrites['nginx.conf'] | default('yes')) == 'yes'
+        - (artifact_conf_overwrites['config/proxy/nginx.conf'] | default('yes')) == 'yes'
       register: harbor_proxy_render_result
       changed_when: harbor_proxy_render_result.changed | default(false)
 

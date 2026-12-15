@@ -368,9 +368,10 @@
     - name: Disable swap - comment out swap in fstab
       ansible.builtin.lineinfile:
         path: /etc/fstab
-        regexp: '^[^#].*swap'
-        line: '# disabled by os-prep: swap line commented out'
-        state: absent
+        regexp: '^([^#].*swap.*)$'
+        line: '# disabled by swap-off: \1'
+        backrefs: yes
+        state: present
       when:
         - os_prep_swap_off | bool
         - fstab_conf_overwrite is defined

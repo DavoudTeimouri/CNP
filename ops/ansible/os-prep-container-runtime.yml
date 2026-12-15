@@ -198,6 +198,20 @@
       register: container_reg_result
       changed_when: container_reg_result.changed | default(false)
 
+    - name: Podman - stat containers.conf
+      ansible.builtin.stat:
+        path: /etc/containers/containers.conf
+      when: container_runtime_effective == 'podman'
+      register: container_conf_stat
+
+    - name: Podman - prompt before overwrite containers.conf
+      ansible.builtin.pause:
+        prompt: "/etc/containers/containers.conf already exists. Overwrite with runtime template? (yes/no): "
+      when:
+        - container_runtime_effective == 'podman'
+        - container_conf_stat.stat.exists | default(false)
+      register: container_conf_prompt
+
     - name: Podman - render containers.conf
       ansible.builtin.template:
         src: container-runtime/podman-containers.conf.j2
@@ -206,7 +220,9 @@
         group: root
         mode: "0644"
         backup: yes
-      when: container_runtime_effective == 'podman'
+      when:
+        - container_runtime_effective == 'podman'
+        - (container_conf_stat.stat.exists | default(false)) == false or ((container_conf_prompt is defined and container_conf_prompt.skipped | default(true) == false and (container_conf_prompt.user_input | default('no') | lower) == 'yes'))
       register: container_conf_result
       changed_when: container_conf_result.changed | default(false)
 

@@ -12,12 +12,11 @@ services:
     container_name: harbor-log
     restart: always
     volumes:
-      - {{ harbor_data_volume }}/logs:/var/log/:rw
+      - {{ harbor_data_volume }}/logs:/var/log/docker/:rw,z
       - {{ artifact_data_root }}/harbor/config/log/logrotate.conf:/etc/logrotate.d/logrotate.conf:ro
       - {{ artifact_data_root }}/harbor/config/log/rsyslog_docker.conf:/etc/rsyslog.d/rsyslog_docker.conf:ro
     ports:
-      - "127.0.0.1:1514:514/tcp"
-      - "127.0.0.1:1514:514/udp"
+      - 127.0.0.1:1514:10514
     networks:
       - harbor
     logging:
