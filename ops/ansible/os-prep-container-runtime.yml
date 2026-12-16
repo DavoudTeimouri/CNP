@@ -61,7 +61,36 @@
         reload: yes
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
 
-    - name: Docker CE - add repo (RedHat-family, docker only)
+    # ----- Block: Runtime packages + Compose check -----
+    # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
+    #   then actually verify Compose exists (docker compose / podman-compose) — probe result in recap.
+    - name: Container runtime - validate Docker distro support (RedHat-family)
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution in ['RedHat', 'CentOS', 'Rocky', 'AlmaLinux', 'OracleLinux', 'Fedora', 'Amazon']
+        fail_msg: >-
+          Docker CE repo/package support unknown for {{ ansible_distribution }} ({{ ansible_os_family }}).
+          Supported for Docker: RHEL, CentOS, Rocky, AlmaLinux, OracleLinux, Fedora, Amazon Linux.
+          Switch to container_runtime=podman for this host, or install Docker manually before deploy.
+      when:
+        - container_runtime_effective == 'docker'
+        - ansible_os_family == 'RedHat'
+
+    - name: Docker CE - add repo (RHEL proper)
+      ansible.builtin.yum_repository:
+        name: docker-ce
+        description: Docker CE Stable - $basearch
+        baseurl: "https://download.docker.com/linux/rhel/{{ ansible_distribution_major_version }}/$basearch/stable"
+        gpgkey: https://download.docker.com/linux/rhel/gpg
+        gpgcheck: yes
+        enabled: yes
+        file: docker-ce
+      when:
+        - container_runtime_effective == 'docker'
+        - ansible_distribution == 'RedHat'
+        - ansible_distribution_major_version | int >= 8
+
+    - name: Docker CE - add repo (CentOS/Rocky/Alma/Oracle)
       ansible.builtin.yum_repository:
         name: docker-ce
         description: Docker CE Stable - $basearch
@@ -73,9 +102,10 @@
       when:
         - container_runtime_effective == 'docker'
         - ansible_os_family == 'RedHat'
-        - ansible_distribution != 'Fedora'
+        - ansible_distribution in ['CentOS', 'Rocky', 'AlmaLinux', 'OracleLinux']
+        - ansible_distribution_major_version | int >= 8
 
-    - name: Docker CE - add repo (Fedora, docker only)
+    - name: Docker CE - add repo (Fedora)
       ansible.builtin.yum_repository:
         name: docker-ce
         description: Docker CE Stable - $basearch
@@ -86,15 +116,14 @@
         file: docker-ce
       when:
         - container_runtime_effective == 'docker'
-        - ansible_os_family == 'RedHat'
         - ansible_distribution == 'Fedora'
+        - ansible_distribution_major_version | int >= 32
 
-    # ----- Block: Runtime packages + Compose check -----
-    # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
-    #   then actually verify Compose exists (docker compose / podman-compose) — probe result in recap.
     - name: Container runtime - install packages
       ansible.builtin.package:
-        name: "{{ (container_runtime_packages.get(container_runtime_effective, {})).get(ansible_os_family, []) }}"
+        name: >-
+          {{ container_runtime_packages.get(container_runtime_effective, {})
+             .get(ansible_distribution if ansible_distribution == 'Amazon' else ansible_os_family, []) }}
         state: present
       register: container_pkg_result
       changed_when: container_pkg_result.changed | default(false)

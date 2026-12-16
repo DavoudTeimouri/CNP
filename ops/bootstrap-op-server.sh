@@ -386,7 +386,7 @@ else
   echo "Repository already cloned at $REPO_DIR."
 fi
 
-# 10. Verify all required tools are available (ansible-playbook/galaxy, pip3, yq, curl,
+# 10. Verify all required tools are available (ansible-playbook/galaxy, pip3, curl,
 #    wget, jq, git). Failure = bootstrap incomplete; fix from the log before Step 0 prep.
 log_step "Verifying required tools"
 run_cmd "Verifying required tools" bash -c '

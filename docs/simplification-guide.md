@@ -13,7 +13,7 @@ No behavior of the deployed stacks changed intentionally except where marked **B
 | 3 | Squid deploy path removed | `2571ba5` | Use Harbor/Nexus, or install Squid manually |
 | 4 | Result-echo + decision LOGs removed → examples | `9fd3285`, `3dbc30c` | Optional: copy from `ops/ansible/examples/` |
 | 5 | Low-value inputs removed (`log_level`→bool→gone, `fail_fast`, dead knobs) | `2045dfa`, `3dbc30c` | Replace `log_decisions=false` / `os_prep_log_level=*` usages |
-| 6 | Bonus bugfix: `iproute` → `iproute2` | `fbc84ff` | None (was silently masked before) |
+| 6 | Bonus bugfix: `iproute` → `iproute2` (Debian; RedHat keeps `iproute`) | `fbc84ff` | None (was silently masked before) |
 
 ---
 

@@ -16,7 +16,7 @@ artifact_http_port: 80
 artifact_https_port: 443
 artifact_data_root: "/workspace/projects"   # mandatory: all project data under /workspace/projects/<name>/
 artifact_config_overwrite: "prompt"
-artifact_admin_user: "admin"
+artifact_admin_user: "admin"   # informational only — Harbor always uses fixed 'admin'
 artifact_admin_password: ""   # via -e (or vault if enabled); never commit a real value
 artifact_tls_cert: ""          # empty = Harbor self-signed / plain HTTP for Nexus
 artifact_tls_key: ""           # private key matching artifact_tls_cert (Harbor proxy TLS mount)
