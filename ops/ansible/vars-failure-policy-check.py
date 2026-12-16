@@ -9,7 +9,7 @@ for f in sorted((R/"vars").glob("*.yml")):
     for k in (yaml.safe_load(open(f)) or {}):
         assert k not in keys, f"duplicate var {k}: {keys[k]} and {f}"
         keys[k] = f.name
-assert len(keys) == 99, f"expected 99 split keys (93 + 6 harbor generated-secret vars), got {len(keys)}"
+assert len(keys) == 116, f"expected 116 split keys (99 + 17 load-balancer vars), got {len(keys)}"
 annotated = 0
 for f in sorted((R).glob("*.yml")):
     doc = yaml.safe_load(open(f)) or []

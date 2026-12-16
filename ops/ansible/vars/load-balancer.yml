@@ -1,0 +1,31 @@
+---
+# External Load Balancer variables (Step 2).
+# Description: HAProxy + Keepalived on at least two hosts; two VRRP VIPs with
+#   different preferred masters for active/active use. Backends are added later.
+# Usage: loaded by os-prep-external-load-balancer.yml and
+#   deploy-external-load-balancer.yml. Set VIPs before running.
+# Notes: no container runtime is required. VIPs must be unused on your network;
+#   ansible_host for every LB host must be an IP address for unicast VRRP peers.
+
+lb_group_name: external_load_balancer
+lb_vip_1: ""                       # required: VIP whose preferred master is first LB host
+lb_vip_2: ""                       # required: VIP whose preferred master is second LB host
+lb_vrrp_interface: ""              # empty = ansible_default_ipv4.interface
+lb_vrrp_router_id_1: 51
+lb_vrrp_router_id_2: 52
+lb_vrrp_master_vip_1: ""           # optional inventory hostname override (default group[0])
+lb_vrrp_master_vip_2: ""           # optional inventory hostname override (default group[1])
+lb_vrrp_auth_password: ""          # optional 1-8 alphanumeric chars; keepalived PASS auth
+
+lb_config_overwrite: "prompt"       # prompt|yes|no for /etc/haproxy and /etc/keepalived configs
+
+lb_haproxy_maxconn: 4096
+lb_haproxy_stats_bind: "127.0.0.1" # keep stats local unless you secure and expose them
+lb_haproxy_stats_port: 8404
+lb_haproxy_stats_user: ""           # optional stats auth; set both user+password to enable
+lb_haproxy_stats_password: ""       # via -e/vault-if-enabled; never commit real secrets
+lb_haproxy_extra_config: ""        # future frontends/backends appended verbatim (see step guide)
+
+lb_packages:
+  Debian: [haproxy, keepalived, procps]
+  RedHat: [haproxy, keepalived, procps-ng]

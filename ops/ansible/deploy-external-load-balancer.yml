@@ -1,0 +1,194 @@
+---
+# External Load Balancer — HAProxy + Keepalived (Step 2).
+# Description: two VRRP VIPs on >=2 hosts; VIP 1 prefers group[0], VIP 2 group[1]
+#   (or explicit overrides). Each host runs HAProxy and Keepalived. Backends are
+#   supplied later through lb_haproxy_extra_config; no traffic is proxied by default.
+# Usage (from Operation Server, scope with -l <group>|<host>):
+#   ansible-playbook -i inventory.yml -l external_load_balancer ops/ansible/deploy-external-load-balancer.yml \
+#     -e lb_vip_1=192.0.2.10 -e lb_vip_2=192.0.2.11
+# Notes: ansible_host on each LB host must be an IP address (unicast VRRP peers).
+#   Run os-prep-external-load-balancer.yml first. Config writes prompt by default.
+
+- name: Deploy External Load Balancer
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - vars/common.yml
+    - vars/load-balancer.yml
+
+  tasks:
+    - name: Load balancer - set effective interface and preferred masters
+      ansible.builtin.set_fact:
+        lb_vrrp_interface_effective: "{{ lb_vrrp_interface | default(ansible_default_ipv4.interface | default(''), true) }}"
+        lb_master_vip_1_effective: "{{ lb_vrrp_master_vip_1 | default(groups.get(lb_group_name, [])[0] | default(''), true) }}"
+        lb_master_vip_2_effective: "{{ lb_vrrp_master_vip_2 | default(groups.get(lb_group_name, [])[1] | default(''), true) }}"
+
+    - name: Load balancer - validate group, VIPs, interface, auth, and stats credentials
+      ansible.builtin.assert:
+        that:
+          - lb_group_name in group_names
+          - (groups[lb_group_name] | default([]) | length) >= 2
+          - lb_vip_1 is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+          - lb_vip_2 is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+          - lb_vip_1 != lb_vip_2
+          - lb_vrrp_interface_effective | length > 0
+          - lb_master_vip_1_effective in groups[lb_group_name]
+          - lb_master_vip_2_effective in groups[lb_group_name]
+          - lb_master_vip_1_effective != lb_master_vip_2_effective
+          - lb_vrrp_auth_password == '' or lb_vrrp_auth_password is match('^[A-Za-z0-9]{1,8}$')
+          - (lb_haproxy_stats_user | length > 0) == (lb_haproxy_stats_password | length > 0)
+        fail_msg: >-
+          Need >=2 hosts in {{ lb_group_name }}, two distinct IPv4 VIPs (lb_vip_1/lb_vip_2),
+          a detected/default interface, distinct preferred masters in that group,
+          optional VRRP password of 1-8 alphanumeric characters, and both stats
+          credentials or neither. Check inventory and lb_* vars.
+
+    - name: Load balancer - build unicast VRRP peer list
+      ansible.builtin.set_fact:
+        lb_peer_ips: "{{ lb_peer_ips | default([]) + [hostvars[item].ansible_host | default(item)] }}"
+      loop: "{{ groups[lb_group_name] | difference([inventory_hostname]) }}"
+
+    - name: Load balancer - validate VRRP peers are IP addresses
+      ansible.builtin.assert:
+        that:
+          - lb_peer_ips | length >= 1
+          - (lb_peer_ips | select('match', '^([0-9]{1,3}\.){3}[0-9]{1,3}$') | list | length) == (lb_peer_ips | length)
+        fail_msg: "Every LB host must have ansible_host set to an IPv4 address for unicast VRRP peers (got {{ lb_peer_ips }})."
+
+    - name: Load balancer - verify HAProxy binary
+      ansible.builtin.command: haproxy -v
+      changed_when: false
+
+    - name: Load balancer - verify Keepalived binary
+      ansible.builtin.command: keepalived --version
+      changed_when: false
+
+    - name: Load balancer - ensure runtime directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /etc/haproxy, owner: root, group: root, mode: "0755" }
+        - { path: /etc/keepalived, owner: root, group: root, mode: "0755" }
+        - { path: /var/lib/haproxy, owner: haproxy, group: haproxy, mode: "0755" }
+
+    - name: Load balancer - validate overwrite mode
+      ansible.builtin.assert:
+        that:
+          - lb_config_overwrite in ['yes', 'no', 'prompt']
+        fail_msg: "lb_config_overwrite must be yes|no|prompt (got '{{ lb_config_overwrite }}')."
+
+    - name: Load balancer - stat config files
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop:
+        - { path: /etc/haproxy/haproxy.cfg, rel: haproxy.cfg }
+        - { path: /etc/keepalived/keepalived.conf, rel: keepalived.conf }
+      register: lb_conf_exists
+
+    - name: Load balancer - prompt before overwriting existing configs
+      ansible.builtin.pause:
+        prompt: "{{ item.item.rel }} exists. Overwrite? (yes/no): "
+      loop: "{{ lb_conf_exists.results | default([]) }}"
+      when:
+        - item.stat.exists | default(false)
+        - lb_config_overwrite == 'prompt'
+      register: lb_conf_prompt
+
+    - name: Load balancer - default decisions for new config files
+      ansible.builtin.set_fact:
+        lb_conf_overwrites: "{{ lb_conf_overwrites | default({}) | combine({ item.item.rel: 'yes' }) }}"
+      loop: "{{ lb_conf_exists.results | default([]) }}"
+      when:
+        - not (item.stat.exists | default(false))
+        - lb_config_overwrite != 'no'
+
+    - name: Load balancer - decisions from overwrite variable
+      ansible.builtin.set_fact:
+        lb_conf_overwrites: "{{ lb_conf_overwrites | default({}) | combine({ item.item.rel: lb_config_overwrite }) }}"
+      loop: "{{ lb_conf_exists.results | default([]) }}"
+      when:
+        - item.stat.exists | default(false)
+        - lb_config_overwrite in ['yes', 'no']
+
+    - name: Load balancer - decisions from prompt answers
+      ansible.builtin.set_fact:
+        lb_conf_overwrites: "{{ lb_conf_overwrites | default({}) | combine({ item.item.rel: (item.user_input | default('no') | lower) }) }}"
+      loop: "{{ lb_conf_prompt.results | default([]) }}"
+      when:
+        - lb_config_overwrite == 'prompt'
+        - not (item.skipped | default(false))
+
+    - name: Load balancer - render HAProxy configuration
+      ansible.builtin.template:
+        src: load-balancer/haproxy.cfg.j2
+        dest: /etc/haproxy/haproxy.cfg
+        owner: root
+        group: root
+        mode: "0640"
+      no_log: "{{ lb_haproxy_stats_password | length > 0 }}"
+      when: lb_conf_overwrites['haproxy.cfg'] | default('yes') == 'yes'
+      notify: Restart haproxy
+
+    - name: Load balancer - render Keepalived configuration
+      ansible.builtin.template:
+        src: load-balancer/keepalived.conf.j2
+        dest: /etc/keepalived/keepalived.conf
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: "{{ lb_vrrp_auth_password | length > 0 }}"
+      when: lb_conf_overwrites['keepalived.conf'] | default('yes') == 'yes'
+      notify: Restart keepalived
+
+    - name: Load balancer - validate HAProxy configuration
+      ansible.builtin.command: haproxy -c -f /etc/haproxy/haproxy.cfg
+      when: not ansible_check_mode
+      changed_when: false
+
+    - name: Load balancer - validate Keepalived configuration
+      ansible.builtin.command: keepalived --config-test -f /etc/keepalived/keepalived.conf
+      when: not ansible_check_mode
+      changed_when: false
+
+    - name: Load balancer - enable and start HAProxy
+      ansible.builtin.systemd:
+        name: haproxy
+        state: started
+        enabled: yes
+      register: lb_haproxy_service
+
+    - name: Load balancer - enable and start Keepalived
+      ansible.builtin.systemd:
+        name: keepalived
+        state: started
+        enabled: yes
+      register: lb_keepalived_service
+
+    - name: Load balancer - apply pending config restarts
+      ansible.builtin.meta: flush_handlers
+
+    - name: Load balancer - report VIP ownership
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: VIP1 {{ lb_vip_1 }} preferred {{ lb_master_vip_1_effective }},
+          VIP2 {{ lb_vip_2 }} preferred {{ lb_master_vip_2_effective }};
+          interface {{ lb_vrrp_interface_effective }}, peers {{ lb_peer_ips | join(',') }}.
+          Add future frontends/backends via lb_haproxy_extra_config.
+
+  handlers:
+    - name: Restart haproxy
+      ansible.builtin.systemd:
+        name: haproxy
+        state: restarted
+        enabled: yes
+
+    - name: Restart keepalived
+      ansible.builtin.systemd:
+        name: keepalived
+        state: restarted
+        enabled: yes

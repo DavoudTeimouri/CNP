@@ -1,0 +1,48 @@
+---
+# External Load Balancer — role OS preparation (Step 2).
+# Description: common baseline, then HAProxy + Keepalived packages and role sysctl.
+#   Services are intentionally NOT started here; deploy writes configs and starts them.
+# Usage (from Operation Server, scope with -l <group>|<host>):
+#   ansible-playbook -i inventory.yml -l external_load_balancer ops/ansible/os-prep-external-load-balancer.yml
+# Notes: no container runtime is needed for this role.
+
+- name: Common OS preparation (all roles)
+  ansible.builtin.import_playbook: os-prep-common.yml
+
+- name: External load balancer role OS preparation
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - vars/common.yml
+    - vars/load-balancer.yml
+    - sysctl/external-load-balancer.yml
+  vars:
+    role_name: external-load-balancer
+
+  tasks:
+    - name: Load balancer - assert two-host inventory group
+      ansible.builtin.assert:
+        that:
+          - lb_group_name in group_names
+          - (groups[lb_group_name] | default([]) | length) >= 2
+        fail_msg: "Add at least two hosts to inventory group {{ lb_group_name }} before preparing external LB."
+
+    - name: Load balancer - install HAProxy and Keepalived packages
+      ansible.builtin.package:
+        name: "{{ lb_packages.get(ansible_os_family, []) }}"
+        state: present
+      register: lb_packages_result
+      changed_when: lb_packages_result.changed | default(false)
+
+    - name: Load balancer - apply role sysctl
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        state: present
+        sysctl_set: yes
+        reload: yes
+      loop: "{{ lb_sysctl | dict2items }}"
+      when: (lb_sysctl | default({}) | length) > 0
+      register: lb_sysctl_result
+      changed_when: lb_sysctl_result.changed | default(false)

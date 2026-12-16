@@ -13,6 +13,15 @@ all:
           ansible_connection: local
     # Example target nodes — uncomment and set IPs after provisioning (one group per role,
     #   group name advertises the role; scope runs with -l <group>|<host>). See README roles table.
+    # Step 2 example: at least two LB nodes; ansible_host must be an IP for unicast VRRP.
+    # external_load_balancer:
+    #   vars:
+    #     ansible_user: root
+    #   hosts:
+    #     lb-01:
+    #       ansible_host: 192.0.2.21
+    #     lb-02:
+    #       ansible_host: 192.0.2.22
     # Example target nodes — uncomment and set IPs after provisioning:
     # control_plane:
     #   hosts:

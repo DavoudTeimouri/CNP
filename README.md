@@ -16,7 +16,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 - **Per-host projects.** Whatever a step deploys lives on *that step's host* under `/workspace/projects/<project-name>/` — data, config, logs, and container bind mounts stay host-visible folders. Nothing project-specific is stored on the Operation Server except the guide and playbooks themselves (`/workspace/ansible/`).
 - **Offline-capable by design.** Internet-first defaults, internal-mirror presets for OS packages, and tarball-based first installs where an artifact repository must exist before it can serve images.
 
-**Scope today:** Step 0 (Operation Server) and Step 1 (Artifact Repository Manager) detailed below; infrastructure layers follow step by step.
+**Scope today:** Step 0 (Operation Server), Step 1 (Artifact Repository Manager), and Step 2 (External Load Balancer) detailed below; further infrastructure layers follow step by step.
 
 ## Prerequisites
 <!-- Section: Prerequisites -->
@@ -57,6 +57,17 @@ Harbor (recommended) or Nexus — or skip and use an existing artifact-repositor
 
 → [Simplification guide](docs/simplification-guide.md) — vars split, failure policy, Squid/LOG removal: what changed, why, migration, opt-in examples.
 
+### Step 2: External Load Balancer
+
+HAProxy + Keepalived on at least two servers, with two VRRP VIPs for active/active service. VIP 1 prefers the first host, VIP 2 the second; either node can take over both on failure. No backends are configured until you add them.
+
+- **Runs:** `ops/ansible/os-prep-external-load-balancer.yml`, then `ops/ansible/deploy-external-load-balancer.yml` against `-l external_load_balancer`.
+- **Requires:** two or more hosts in the group, two unused IPv4 VIPs, IP-valued `ansible_host` peers, and a shared VRRP-capable L2 path. No container runtime.
+- **Configs:** `/etc/haproxy/haproxy.cfg` and `/etc/keepalived/keepalived.conf` (per-host VRRP state/priority); config overwrite prompts and syntax validation before service start.
+- **Later purposes:** append frontends/backends via `lb_haproxy_extra_config`; stats stay on localhost:8404 by default.
+
+→ [Step 2 guide](docs/step-2-external-load-balancer.md) — architecture, inventory, VIP inputs, deploy/verify, failover test, backend examples.
+
 ### Later steps
 
 Infrastructure layers added step by step on the same model: role prep → checks → user-versioned deploy → documented use.
@@ -75,6 +86,8 @@ All commands run **from the Operation Server** (`/workspace/ansible`) as root or
 | `ops/ansible/os-prep-container-runtime.yml` | Any container host, before Compose deploys (**installs** Docker/Podman + Compose; runtime-only, no common import) | `ansible-playbook -i inventory.yml -l <host> ops/ansible/os-prep-container-runtime.yml -e container_runtime=docker\|podman` |
 | `ops/ansible/os-prep-artifact-repository.yml` | Step 1 target host (common → runtime infra → artifact role) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/os-prep-artifact-repository.yml` |
 | `ops/ansible/deploy-artifact-repository.yml` | Step 1 deploy on prepared target (`-l <host>`; prompts manager+version) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml -e artifact_manager=harbor\|nexus\|skip` |
+| `ops/ansible/os-prep-external-load-balancer.yml` | Step 2 LB hosts (common → HAProxy/Keepalived packages + sysctl) | `ansible-playbook -i inventory.yml -l external_load_balancer ops/ansible/os-prep-external-load-balancer.yml` |
+| `ops/ansible/deploy-external-load-balancer.yml` | Step 2 HAProxy + two VRRP VIPs (`-l external_load_balancer`; VIPs required) | `ansible-playbook -i inventory.yml -l external_load_balancer ops/ansible/deploy-external-load-balancer.yml -e lb_vip_1=192.0.2.10 -e lb_vip_2=192.0.2.11` |
 
 Shared building blocks (not run directly on targets): `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`). `os-prep-common.yml` runs directly only on the Operation Server (Step 0); on targets it is imported by wrappers.
 
@@ -86,7 +99,8 @@ Every host is prepared in the same dependency order — pick by **host type**, n
 |------|-------------------|--------------------|
 | **Operation Server** (Step 0, control node) | 1. `ops/bootstrap-op-server.sh` (as root, on the VM itself) → 2. `ops/ansible/os-prep-common.yml -l op-server` (common prep only) | **No** — by design. Bootstrap installs no Docker/Podman. |
 | **Artifact-repository target** (Step 1) | 1. `ops/ansible/os-prep-artifact-repository.yml -l <host>` (= common → runtime → role, one command) → 2. `ops/ansible/deploy-artifact-repository.yml -l <host>` (Harbor/Nexus/skip) | **Yes** — step 1 imports `os-prep-container-runtime.yml`, which installs Docker/Podman packages + Compose and renders daemon/registries config. |
-| **Any other container host** (future roles) | 1. `ops/ansible/os-prep-common.yml -l <host>` (common baseline) → 2. `ops/ansible/os-prep-container-runtime.yml -l <host> -e container_runtime=docker\|podman` (**installs** runtime) → 3. role wrapper / deploy playbook for that role | **Yes** — step 2 is the runtime install step. |
+| **External load balancer** (Step 2) | 1. `ops/ansible/os-prep-external-load-balancer.yml -l external_load_balancer` (= common → HAProxy/Keepalived + role sysctl) → 2. `ops/ansible/deploy-external-load-balancer.yml -l external_load_balancer` | **No** — HAProxy/Keepalived are OS services. |
+| **Any other container host** (future roles) | 1. `ops/ansible/os-prep-common.yml -l <host>` (common baseline) → 2. `ops/ansible/os-prep-container-runtime.yml -l <host> -e container_runtime=docker\|podman` (**installs** runtime) → 3. role wrapper / deploy playbook for that role | **Yes** — runtime is installed by the runtime playbook. |
 
 Rule: **if a role needs containers, its wrapper must import `os-prep-container-runtime.yml` before the role's deploy playbook runs** (common → runtime → role → deploy). Deploy playbooks never install Docker/Podman ad hoc — they only check `docker/podman --version` (prep command in `docs/container-runtime.md` / examples). For a proxy-only host (e.g. Squid via OS packages), no runtime is needed — but this repo does not automate that; see Step 1 note.
 
@@ -113,11 +127,12 @@ ansible -i inventory.yml '<host>' -m setup -a 'filter=ansible_os_family'
 |-----------------|-----------|------------------|-----------|-------------------|
 | `operation_server` | Operation Server (control node, Step 0) | `ops/ansible/os-prep-common.yml` (common only) | *(none — common prep)* | `/workspace/ansible/` (guide + playbooks only) |
 | `artifact_repository` | Artifact Repository Manager target (Step 1) | `ops/ansible/os-prep-artifact-repository.yml`, then `deploy-artifact-repository.yml` | `artifact-repository` | `/workspace/projects/<manager>/` |
+| `external_load_balancer` | HAProxy + Keepalived pair (Step 2) | `ops/ansible/os-prep-external-load-balancer.yml`, then `deploy-external-load-balancer.yml` | `external-load-balancer` | `/etc/haproxy/`, `/etc/keepalived/` |
 
 Roles are not arbitrary labels. A role is defined by three aligned artifacts — all must agree:
 
 1. **Wrapper** `ops/ansible/os-prep-<role>.yml` — imports `os-prep-common.yml` first, then adds role extras; sets `role_name: <role>`.
-2. **Vars** split by scope in `ops/ansible/vars/` (`common.yml` baseline + role maps, `runtime.yml`, `artifact.yml`, `harbor.yml`, `nexus.yml`) — `os_prep_role_packages[<role>]` and `os_prep_role_services_enable[<role>]` live in `common.yml` (both keyed by the exact `role_name`). Each playbook loads only the files it needs.
+2. **Vars** split by scope in `ops/ansible/vars/` (`common.yml` baseline + role maps, `runtime.yml`, `artifact.yml`, `harbor.yml`, `nexus.yml`, `load-balancer.yml`) — `os_prep_role_packages[<role>]` and `os_prep_role_services_enable[<role>]` live in `common.yml` (both keyed by the exact `role_name`). Each playbook loads only the files it needs.
 3. **Sysctl** `ops/ansible/sysctl/<role>.yml` — loaded only by that role's wrapper; common prep applies no sysctl.
 
 Container runtime is **not** a role: `os-prep-container-runtime.yml` is infrastructure imported by role wrappers (common → runtime → role), so an artifact-repository host is still role `artifact-repository` even though it runs Docker/Podman.
