@@ -5,7 +5,7 @@
 #   Versions are user-chosen (latest or vX.Y.Z); offline deploys use pull_policy: never.
 # Advanced knobs: vars/*.yml harbor_* (versions, passwords-vault-only, TLS, quotas, log rotation, proxy-cache upstreams).
 services:
-# Service: log — Harbor log shipper (rsyslog). Host logs/ bind-mounted to /var/log + /var/log/docker.
+# Service: log — Harbor log shipper (rsyslog). Host logs/ bind-mounted to /var/log/docker.
   log:
     image: goharbor/harbor-log:{{ 'latest' if (harbor_version_effective | default(harbor_version)) == 'latest' else 'v' + (harbor_version_effective | default(harbor_version)) }}
     pull_policy: {{ 'never' if artifact_image_source_effective is defined and artifact_image_source_effective == 'offline' else 'missing' }}

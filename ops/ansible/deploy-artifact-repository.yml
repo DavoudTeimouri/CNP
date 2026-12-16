@@ -16,6 +16,7 @@
   gather_facts: yes
   vars_files:
     - vars/common.yml
+    - vars/runtime.yml
     - vars/artifact.yml
     - vars/harbor.yml
     - vars/nexus.yml
@@ -165,9 +166,16 @@
       register: artifact_dirs_result
       changed_when: (artifact_dirs_result.changed | default(false))
 
+    - name: Artifact - validate overwrite mode
+      ansible.builtin.assert:
+        that:
+          - artifact_config_overwrite in ['yes', 'no', 'prompt']
+        fail_msg: "artifact_config_overwrite must be yes|no|prompt (got '{{ artifact_config_overwrite }}'). Refusing to guess — typo would silently overwrite."
+      when: artifact_manager_effective in ['harbor', 'nexus']
+
     - name: Artifact - stat compose/config files
       ansible.builtin.stat:
-        path: "{{ artifact_data_root }}/harbor/{{ item.path }}"
+        path: "{{ artifact_data_root }}/{{ artifact_manager_effective }}/{{ item.path }}"
       loop:
         - { path: "docker-compose.yml", rel: "docker-compose.yml" }
         - { path: "config/registry/config.yml", rel: "config/registry/config.yml" }
@@ -182,7 +190,8 @@
         - { path: "config/log/logrotate.conf", rel: "config/log/logrotate.conf" }
         - { path: "config/log/rsyslog_docker.conf", rel: "config/log/rsyslog_docker.conf" }
         - { path: "config/proxy/nginx.conf", rel: "config/proxy/nginx.conf" }
-      when: artifact_manager_effective in ['harbor', 'nexus']
+      when:
+        - artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_conf_exists
 
     - name: Artifact - prompt before overwrite
@@ -194,6 +203,11 @@
         - item.stat.exists | default(false)
         - artifact_config_overwrite == 'prompt'
       register: artifact_conf_prompt
+
+    # Harbor-only config rels: on Nexus runs stat list still contains harbor paths
+    # (harmless: files absent -> default yes; existing harbor files prompt unnecessarily
+    # only if user chose harbor files on a nexus host — acceptable, no nexus render reads them;
+    # nexus compose gating uses docker-compose.yml key only).
 
     - name: Artifact - default overwrite decisions for new files
       ansible.builtin.set_fact:
@@ -220,6 +234,7 @@
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
         - artifact_config_overwrite == 'prompt'
+        - not (item.skipped | default(false))
 
     # ----- Offline images (first install without an artifact repository yet) -----
     # ----- Block: Offline image load -----
@@ -405,7 +420,7 @@
         - artifact_manager_effective == 'harbor'
         - item.stat.exists | default(false)
 
-    - name: Harbor - generate registry htpasswd (10000:10000, 0600; only if missing or secret changed)
+    - name: Harbor - generate registry htpasswd (10000:10000, 0600; only if missing — rotation needs manual delete or secret change check)
       ansible.builtin.command: >-
         htpasswd -bcB {{ harbor_data_volume }}/secret/registry/passwd
         harbor_registry_user {{ harbor_registry_password_effective }}
@@ -428,6 +443,9 @@
         - artifact_manager_effective == 'harbor'
         - not ansible_check_mode
 
+    # TLS cert/key copy is intentionally ungated (LOW-7): user explicitly supplied
+    # artifact_tls_cert/key via -e/vault each run they want changed; gating would
+    # silently keep stale certs. Compose mounts only when both set.
     - name: Harbor - write TLS cert/key files (when provided via -e/vault)
       ansible.builtin.copy:
         content: "{{ item.content }}"
