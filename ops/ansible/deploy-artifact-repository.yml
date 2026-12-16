@@ -118,7 +118,7 @@
         port: "{{ item }}"
         timeout: 2
         state: stopped
-      loop: "{{ [artifact_http_port] + ([artifact_https_port] if artifact_tls_cert | length > 0 else []) }}"
+      loop: "{{ ([artifact_http_port] + ([artifact_https_port] if artifact_tls_cert | length > 0 else []) if artifact_manager_effective == 'harbor' else [8081, nexus_docker_hosted_port, nexus_docker_proxy_port] + (nexus_extra_ports | default([]) | map('regex_replace', ':.*$', '') | map('int') | list)) }}"
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_ports_result
       failed_when: false  # preflight probe: occupied ports reported in recap; deploy continues by design

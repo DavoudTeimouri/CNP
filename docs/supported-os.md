@@ -13,5 +13,8 @@ Not covered (different family/package manager — bootstrap stops with Unsupport
 
 Notes:
 
+- Base packages differ per family: Debian `vim`, `iproute2`, `htop`; RedHat `vim-enhanced`, `iproute`, no `htop`/`yq` by default (may need EPEL).
+- Docker on RedHat uses Docker CE packages (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin`) plus the docker-ce repo added by runtime prep — no distro `docker` package is installed.
+
 - Ubuntu derivatives (Mint, Pop!_OS, Kali…) use the Ubuntu-family repo-check URL; Debian derivatives use Debian's.
 - Internal apt mirror codename comes from `VERSION_CODENAME`; Debian fallback is its pretty codename, others fallback `noble` — point `INTERNAL_MIRROR_URL` at a mirror serving your codename.

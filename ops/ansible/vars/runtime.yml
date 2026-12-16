@@ -31,7 +31,7 @@ container_no_proxy: "localhost,127.0.0.1"
 container_runtime_packages:
   docker:
     Debian: [docker.io, docker-compose-v2]
-    RedHat: [docker, docker-compose-plugin]
+    RedHat: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
   podman:
     Debian: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]
     RedHat: [podman, podman-compose, netavark, aardvark-dns, slirp4netns, fuse-overlayfs]

@@ -60,7 +60,7 @@ Almost every task carried `failed_when: false` plus a following `LOG` task print
 
 - A failed package install, template render, or `compose up` logged `FAILED` and the play **continued** — later tasks ran against a half-prepared host.
 - Failures were easy to miss in long output; exit code stayed success unless an opt-in fail-fast task fired.
-- Real bugs hid for months. Example: base package `iproute` does not exist on Debian/RHEL (correct name: `iproute2`). It failed silently every run until this change exposed it.
+- Real bugs hid for months. Example: base package `iproute` does not exist on Debian (correct name there: `iproute2`; RedHat name is `iproute`). It failed silently every run until this change exposed it.
 
 ### After
 

@@ -43,18 +43,14 @@ os_prep_swap_mounts:
 
 # -- Block: Base packages --
 # Description: role-agnostic packages every host gets (targets reuse this list).
+# Base packages per family (names differ; keep lists minimal to avoid install
+# failures on bare distros without EPEL/docker-ce repos).
 # Base packages
 os_prep_base_packages:
-  - vim
-  - curl
-  - wget
-  - git
-  - tmux
-  - htop
-  - net-tools
-  - iproute2
-  - bash-completion
-
+  Debian: [vim, curl, wget, git, tmux, htop, net-tools, iproute2, bash-completion, jq, python3-pip]
+  RedHat: [vim-enhanced, curl, wget, git, tmux, net-tools, iproute, bash-completion, jq, python3-pip]
+# Optional tooling NOT in base (may need EPEL on RedHat / newer Debian):
+#   htop (RedHat EPEL), yq (use python packages instead) — install manually if wanted.
 # Kernel parameters
 # No global sysctl: each role owns sysctl/<role>.yml (common prep applies none)
 

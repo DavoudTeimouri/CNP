@@ -158,7 +158,7 @@ ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep-common.yml  #
 7. Vault password file — OPTIONAL, skipped unless `USE_VAULT=yes`
 8. Check SSH compatibility for control-node role (check only — no hardening, no edits)
 9. Clone repo to `/workspace/ansible` if missing
-10. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `yq`, `curl`, `wget`, `jq`, `git`)
+10. Verify tools (`ansible-playbook`, `ansible-galaxy`, `pip3`, `curl`, `wget`, `jq`, `git`)
 
 Every step: logged, failures stop the play (only labeled probes suppress), config overwrite prompts, timestamped backups. Revert = restore backup file, or delete `cnp-internal` source / restore `.bak.*` config.
 

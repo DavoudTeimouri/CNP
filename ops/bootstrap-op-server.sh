@@ -281,13 +281,13 @@ case "$OS_ID" in
   ubuntu*|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
     run_cmd "apt-get update" apt-get update -y
     run_cmd "Install base packages" apt-get install -y \
-      python3 python3-pip python3-venv git vim tmux htop curl wget jq \
-      bash-completion sudo yq
+      python3 python3-pip git vim tmux curl wget jq \
+      bash-completion sudo iproute2 net-tools
     ;;
   rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
     run_cmd "Install base packages" dnf install -y \
-      python3 python3-pip git vim tmux htop curl wget jq bash-completion \
-      sudo yq
+      python3 python3-pip git vim-enhanced tmux curl wget jq bash-completion \
+      sudo iproute net-tools
     ;;
   *)
     log_error "Unsupported OS: ${OS_ID}"
@@ -298,8 +298,8 @@ esac
 # 4. Install Ansible via pip (system-wide, PEP 668 compat)
 log_step "Installing Ansible"
 # No pip self-upgrade: Debian/Ubuntu system pip has no RECORD file, pip cannot uninstall/upgrade itself (uninstall-no-record-file).
-run_cmd "Installing ansible-core" pip3 install 'ansible-core==2.17.4' --break-system-packages
-run_cmd "Installing ansible" pip3 install 'ansible==10.6.0' --break-system-packages
+run_cmd "Installing ansible-core" bash -c "PIP_FLAGS=(); pip3 install --help 2>/dev/null | grep -q -- '--break-system-packages' && PIP_FLAGS+=('--break-system-packages'); pip3 install 'ansible-core==2.17.4' \"\${PIP_FLAGS[@]}\""
+run_cmd "Installing ansible" bash -c "PIP_FLAGS=(); pip3 install --help 2>/dev/null | grep -q -- '--break-system-packages' && PIP_FLAGS+=('--break-system-packages'); pip3 install 'ansible==10.6.0' \"\${PIP_FLAGS[@]}\""
 
 # No Galaxy install: collections used by playbooks (ansible.posix) ship with the ansible pip package.
 
@@ -390,7 +390,7 @@ fi
 #    wget, jq, git). Failure = bootstrap incomplete; fix from the log before Step 0 prep.
 log_step "Verifying required tools"
 run_cmd "Verifying required tools" bash -c '
-  for cmd in ansible-playbook ansible-galaxy pip3 yq curl wget jq git; do
+  for cmd in ansible-playbook ansible-galaxy pip3 curl wget jq git; do
     command -v "$cmd" >/dev/null || { echo "MISSING: $cmd"; exit 1; }
   done
   echo "All required tools verified."

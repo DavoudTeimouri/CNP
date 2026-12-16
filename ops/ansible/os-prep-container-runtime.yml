@@ -61,6 +61,34 @@
         reload: yes
       when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
 
+    - name: Docker CE - add repo (RedHat-family, docker only)
+      ansible.builtin.yum_repository:
+        name: docker-ce
+        description: Docker CE Stable - $basearch
+        baseurl: "https://download.docker.com/linux/centos/{{ ansible_distribution_major_version }}/$basearch/stable"
+        gpgkey: https://download.docker.com/linux/centos/gpg
+        gpgcheck: yes
+        enabled: yes
+        file: docker-ce
+      when:
+        - container_runtime_effective == 'docker'
+        - ansible_os_family == 'RedHat'
+        - ansible_distribution != 'Fedora'
+
+    - name: Docker CE - add repo (Fedora, docker only)
+      ansible.builtin.yum_repository:
+        name: docker-ce
+        description: Docker CE Stable - $basearch
+        baseurl: "https://download.docker.com/linux/fedora/{{ ansible_distribution_major_version }}/$basearch/stable"
+        gpgkey: https://download.docker.com/linux/fedora/gpg
+        gpgcheck: yes
+        enabled: yes
+        file: docker-ce
+      when:
+        - container_runtime_effective == 'docker'
+        - ansible_os_family == 'RedHat'
+        - ansible_distribution == 'Fedora'
+
     # ----- Block: Runtime packages + Compose check -----
     # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
     #   then actually verify Compose exists (docker compose / podman-compose) — probe result in recap.

@@ -111,9 +111,9 @@
 
     - name: Install base packages
       ansible.builtin.package:
-        name: "{{ os_prep_base_packages }}"
+        name: "{{ os_prep_base_packages.get(ansible_os_family, []) }}"
         state: present
-      when: os_prep_base_packages | length > 0
+      when: (os_prep_base_packages.get(ansible_os_family, []) | length) > 0
       register: base_packages_result
       changed_when: (base_packages_result.changed | default(false))
 
@@ -300,8 +300,8 @@
         - item | length > 0
         - os_prep_services_disable | length > 0
       register: disable_services_result
-      failed_when: false  # best-effort hygiene: absent optional units must not block; 'Stop if...' below fails play on real failures
-      changed_when: (disable_services_result.changed | default(false))
+      failed_when: false  # best-effort hygiene: absent optional units must not block
+      changed_when: disable_services_result.changed | default(false)
 
     - name: Warn for service disable failures
       ansible.builtin.debug:
@@ -313,7 +313,12 @@
     - name: Stop if service disable failed
       ansible.builtin.fail:
         msg: "Service disable failed on {{ inventory_hostname }}"
-      when: disable_services_result.results | selectattr('failed') | list | length > 0
+      when:
+        - disable_services_result.results | default([])
+          | selectattr('failed')
+          | rejectattr('msg', 'search', '(?i)could not find|not found|does not exist|no such')
+          | list
+          | length > 0
 
     # ----- Block: SELinux (RedHat-family only) -----
     # Description: disable SELinux on RHEL-family when os_prep_selinux_disable=true (containers
