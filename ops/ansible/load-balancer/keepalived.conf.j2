@@ -11,7 +11,7 @@ vrrp_script chk_haproxy {
     interval 2
     fall 2
     rise 2
-    weight -40
+    weight 0
 }
 
 vrrp_instance VI_1 {
@@ -20,7 +20,7 @@ vrrp_instance VI_1 {
     virtual_router_id {{ lb_vrrp_router_id_1 }}
     priority {{ 150 if inventory_hostname == lb_master_vip_1_effective else 100 }}
     advert_int 1
-    unicast_src_ip {{ ansible_default_ipv4.address }}
+    unicast_src_ip {{ lb_vrrp_src_ip_effective }}
     unicast_peer {
 {% for peer in lb_peer_ips %}
         {{ peer }}
@@ -46,7 +46,7 @@ vrrp_instance VI_2 {
     virtual_router_id {{ lb_vrrp_router_id_2 }}
     priority {{ 150 if inventory_hostname == lb_master_vip_2_effective else 100 }}
     advert_int 1
-    unicast_src_ip {{ ansible_default_ipv4.address }}
+    unicast_src_ip {{ lb_vrrp_src_ip_effective }}
     unicast_peer {
 {% for peer in lb_peer_ips %}
         {{ peer }}

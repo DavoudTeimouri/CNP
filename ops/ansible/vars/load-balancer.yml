@@ -11,6 +11,7 @@ lb_group_name: external_load_balancer
 lb_vip_1: ""                       # required: VIP whose preferred master is first LB host
 lb_vip_2: ""                       # required: VIP whose preferred master is second LB host
 lb_vrrp_interface: ""              # empty = ansible_default_ipv4.interface
+lb_vrrp_src_ip: ""                 # optional explicit VRRP source address; defaults to default IPv4 address
 lb_vrrp_router_id_1: 51
 lb_vrrp_router_id_2: 52
 lb_vrrp_master_vip_1: ""           # optional inventory hostname override (default group[0])

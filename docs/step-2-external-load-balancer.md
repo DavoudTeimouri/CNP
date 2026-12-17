@@ -61,7 +61,8 @@ Set in `ops/ansible/vars/load-balancer.yml`, inventory/group vars, or `-e`:
 | `lb_group_name` | `external_load_balancer` | Inventory group to configure |
 | `lb_vip_1`, `lb_vip_2` | empty (required) | Two distinct IPv4 VIPs |
 | `lb_vrrp_interface` | auto-detected | Interface for VIPs (e.g. `eth0`) |
-| `lb_vrrp_router_id_1`, `lb_vrrp_router_id_2` | `51`, `52` | Distinct VRRP router IDs |
+| `lb_vrrp_src_ip` | auto-detected | VRRP source IP; set explicitly when using a non-default interface |
+| `lb_vrrp_router_id_1`, `lb_vrrp_router_id_2` | `51`, `52` | Distinct VRRP router IDs (1–255) |
 | `lb_vrrp_master_vip_1`, `lb_vrrp_master_vip_2` | group[0]/group[1] | Preferred master hostname overrides |
 | `lb_vrrp_auth_password` | empty | Optional 1–8 alphanumeric VRRP PASS password |
 | `lb_config_overwrite` | `prompt` | `yes`, `no`, or `prompt` before replacing configs |
@@ -75,7 +76,7 @@ VRRP passwords are optional; when set they are limited to Keepalived's 8-charact
 
 ## Prepare the hosts
 
-Run the role wrapper on the whole group. It imports common prep, installs HAProxy/Keepalived/procps, and applies only role sysctl (`ip_nonlocal_bind=1`, `ip_forward=1`). Services are **not** started by prep.
+Run the role wrapper on the whole group. It imports common prep, installs HAProxy/Keepalived/procps, and applies only role sysctl (`ip_nonlocal_bind=1`). Kernel forwarding stays off; HAProxy reverse proxying does not need it. Services are **not** started by prep.
 
 ```bash
 ansible-playbook -i inventory.yml -l external_load_balancer \
@@ -108,7 +109,7 @@ ansible-playbook -i inventory.yml -l external_load_balancer \
 
 The playbook:
 
-1. Validates group size, VIP format/distinctness, preferred masters, interface, peer IPs, and credential pairs.
+1. Validates group size, strict IPv4 octets (0–255), distinct VRRP router IDs (1–255), preferred masters, interface/source address, peer IPs, credential pairs, and overwrite mode **before any directory or config changes**.
 2. Verifies `haproxy` and `keepalived` binaries are present.
 3. Stats and prompts before replacing `/etc/haproxy/haproxy.cfg` and `/etc/keepalived/keepalived.conf`.
 4. Renders per-host VRRP state/priority/peer configuration and HAProxy global/defaults/stats configuration.
@@ -121,7 +122,7 @@ Repository self-check (no target hosts needed):
 
 ```bash
 python3 ops/ansible/load-balancer-template-check.py
-# OK: two VIP masters/backups, peer/auth config, HAProxy stats + future backend render
+# OK: two VIP masters/backups, distinct VRIDs, per-host sources/peers, weight 0, complete HAProxy backend
 ```
 
 On each LB node:
@@ -151,7 +152,7 @@ ip addr show dev eth0
 systemctl start haproxy
 ```
 
-Test one VIP at a time and restore service before testing the other. Keepalived's HAProxy check (`pgrep -x haproxy`) reduces VRRP priority on failure.
+Test one VIP at a time and restore service before testing the other. Keepalived's HAProxy check (`pgrep -x haproxy`) uses `weight 0`: a failed check puts that VRRP instance into FAULT so the peer takes the VIP (priority arithmetic cannot strand it on the failed host).
 
 ## Add purposes later
 
@@ -187,8 +188,8 @@ haproxy -c -f /etc/haproxy/haproxy.cfg
 
 - HAProxy: `/etc/haproxy/haproxy.cfg` (0640), `/var/lib/haproxy/admin.sock`.
 - Keepalived: `/etc/keepalived/keepalived.conf` (0600).
-- Existing configs are never silently overwritten in `prompt` mode. Keep timestamped backups/snapshots outside this repo; this step does not create a project data directory because HAProxy/Keepalived are OS services.
+- Existing configs are never silently overwritten in `prompt` mode. Both template tasks use `backup: yes`, so replaced configs get timestamped sibling backups (e.g. `haproxy.cfg.<timestamp>`). Keep VM snapshots too; this step does not create a project data directory because HAProxy/Keepalived are OS services.
 - `haproxy -c` catches syntax errors before service restart. Keepalived `--config-test` catches invalid VRRP syntax.
 - VIP not appearing: check interface name, unused IP, VRRP router IDs, peer IPs, protocol 112/network policy, and `journalctl -u keepalived`.
 - HAProxy not proxying yet is expected: add a frontend/backend first.
-- Revert: restore your saved `haproxy.cfg`/`keepalived.conf`, then `systemctl restart haproxy keepalived`.
+- Revert: restore the timestamped backup (or your saved `haproxy.cfg`/`keepalived.conf`), then `systemctl restart haproxy keepalived`.

@@ -32,7 +32,7 @@ One file, `ops/ansible/vars/main.yml` (237 lines, 115 keys), loaded by every pla
 | `ops/ansible/vars/artifact.yml` | 16 | `deploy-artifact-repository.yml`, `os-prep-artifact-repository.yml` |
 | `ops/ansible/vars/harbor.yml` | 26 | Deploy play (Harbor selected; all manager files load together — see note) |
 | `ops/ansible/vars/nexus.yml` | 11 | Deploy play |
-| `ops/ansible/vars/load-balancer.yml` | 17 | Step 2 HAProxy + Keepalived (VIPs, VRRP, stats, packages) |
+| `ops/ansible/vars/load-balancer.yml` | 18 | Step 2 HAProxy + Keepalived (VIPs, VRRP source/interface, stats, packages) |
 | `ops/ansible/vars/squid.yml` | — | **Deleted** (see §3) |
 
 Notes:
@@ -40,11 +40,11 @@ Notes:
 - Deploy loads `common + artifact + harbor + nexus` together because the manager choice is resolved at runtime (prompt or `-e artifact_manager=`). Variable *values* are identical to before; only the file they live in changed. Example: `harbor_version` moved `main.yml → harbor.yml`; override unchanged: `-e harbor_version=2.13.2`.
 - The duplicated play-level `vars:` block in `os-prep-common.yml` (same defaults repeated inline) was deleted. Single source of truth is now the `vars/` files.
 - `squid_service_name` was used with a `| default('squid')` guard but defined nowhere; now explicit (then deleted with Squid in §3).
-- Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (116 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
+- Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (117 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
 
 ```bash
 python3 ops/ansible/vars-failure-policy-check.py
-# OK: 116 vars split once; 12 annotated failure suppressions
+# OK: 117 vars split once; 12 annotated failure suppressions
 ```
 
 ### Migration

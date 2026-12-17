@@ -1,6 +1,5 @@
 # External-load-balancer role sysctl (Step 2).
-# Description: allow HAProxy to bind a VIP while Keepalived owns it on the peer;
-#   enable forwarding for future routed backends. Common prep applies no sysctl.
+# Description: allow HAProxy to bind a VIP while Keepalived owns it on the peer.
+#   HAProxy reverse proxying does not require kernel forwarding.
 lb_sysctl:
   net.ipv4.ip_nonlocal_bind: 1
-  net.ipv4.ip_forward: 1

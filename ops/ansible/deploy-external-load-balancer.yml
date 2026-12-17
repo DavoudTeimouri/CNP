@@ -21,40 +21,57 @@
     - name: Load balancer - set effective interface and preferred masters
       ansible.builtin.set_fact:
         lb_vrrp_interface_effective: "{{ lb_vrrp_interface | default(ansible_default_ipv4.interface | default(''), true) }}"
+        lb_vrrp_src_ip_effective: "{{ lb_vrrp_src_ip | default(ansible_default_ipv4.address | default(''), true) }}"
         lb_master_vip_1_effective: "{{ lb_vrrp_master_vip_1 | default(groups.get(lb_group_name, [])[0] | default(''), true) }}"
         lb_master_vip_2_effective: "{{ lb_vrrp_master_vip_2 | default(groups.get(lb_group_name, [])[1] | default(''), true) }}"
 
-    - name: Load balancer - validate group, VIPs, interface, auth, and stats credentials
+    - name: Load balancer - validate group, VIPs, interface, auth, stats credentials, and overwrite mode
       ansible.builtin.assert:
         that:
           - lb_group_name in group_names
-          - (groups[lb_group_name] | default([]) | length) >= 2
-          - lb_vip_1 is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
-          - lb_vip_2 is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+          - (groups.get(lb_group_name, []) | default([]) | length) >= 2
+          - lb_vip_1 | length > 0
+          - lb_vip_2 | length > 0
           - lb_vip_1 != lb_vip_2
+          - (lb_vip_1.split('.') | map('int') | select('ge', 0) | select('le', 255) | list | length) == 4
+          - (lb_vip_2.split('.') | map('int') | select('ge', 0) | select('le', 255) | list | length) == 4
+          - (lb_vrrp_router_id_1 | int) in range(1, 256)
+          - (lb_vrrp_router_id_2 | int) in range(1, 256)
+          - lb_vrrp_router_id_1 != lb_vrrp_router_id_2
           - lb_vrrp_interface_effective | length > 0
-          - lb_master_vip_1_effective in groups[lb_group_name]
-          - lb_master_vip_2_effective in groups[lb_group_name]
+          - lb_vrrp_src_ip_effective | length > 0
+          - (lb_vrrp_src_ip_effective.split('.') | map('int') | select('ge', 0) | select('le', 255) | list | length) == 4
+          - lb_master_vip_1_effective in groups.get(lb_group_name, [])
+          - lb_master_vip_2_effective in groups.get(lb_group_name, [])
           - lb_master_vip_1_effective != lb_master_vip_2_effective
           - lb_vrrp_auth_password == '' or lb_vrrp_auth_password is match('^[A-Za-z0-9]{1,8}$')
           - (lb_haproxy_stats_user | length > 0) == (lb_haproxy_stats_password | length > 0)
+          - lb_config_overwrite in ['yes', 'no', 'prompt']
         fail_msg: >-
-          Need >=2 hosts in {{ lb_group_name }}, two distinct IPv4 VIPs (lb_vip_1/lb_vip_2),
-          a detected/default interface, distinct preferred masters in that group,
-          optional VRRP password of 1-8 alphanumeric characters, and both stats
-          credentials or neither. Check inventory and lb_* vars.
+          Need >=2 hosts in {{ lb_group_name }}, two distinct valid IPv4 VIPs (each octet 0-255),
+          distinct valid VRRP router IDs 1-255, a detected/default interface and source address,
+          distinct preferred masters in that group, optional VRRP password of 1-8 alphanumeric
+          characters, both stats credentials or neither, and lb_config_overwrite in yes|no|prompt.
+          Check inventory and lb_* vars.
+      when: true
 
     - name: Load balancer - build unicast VRRP peer list
       ansible.builtin.set_fact:
         lb_peer_ips: "{{ lb_peer_ips | default([]) + [hostvars[item].ansible_host | default(item)] }}"
-      loop: "{{ groups[lb_group_name] | difference([inventory_hostname]) }}"
+      loop: "{{ groups.get(lb_group_name, []) | difference([inventory_hostname]) }}"
 
-    - name: Load balancer - validate VRRP peers are IP addresses
+    - name: Load balancer - validate peer list is non-empty
       ansible.builtin.assert:
         that:
           - lb_peer_ips | length >= 1
-          - (lb_peer_ips | select('match', '^([0-9]{1,3}\.){3}[0-9]{1,3}$') | list | length) == (lb_peer_ips | length)
-        fail_msg: "Every LB host must have ansible_host set to an IPv4 address for unicast VRRP peers (got {{ lb_peer_ips }})."
+        fail_msg: "At least one VRRP peer is required."
+
+    - name: Load balancer - validate each VRRP peer IPv4 address
+      ansible.builtin.assert:
+        that:
+          - (item.split('.') | map('int') | select('ge', 0) | select('le', 255) | list | length) == 4
+        fail_msg: "Every LB host must have ansible_host set to a valid IPv4 address for unicast VRRP peers (got {{ item }})."
+      loop: "{{ lb_peer_ips }}"
 
     - name: Load balancer - verify HAProxy binary
       ansible.builtin.command: haproxy -v
@@ -76,11 +93,6 @@
         - { path: /etc/keepalived, owner: root, group: root, mode: "0755" }
         - { path: /var/lib/haproxy, owner: haproxy, group: haproxy, mode: "0755" }
 
-    - name: Load balancer - validate overwrite mode
-      ansible.builtin.assert:
-        that:
-          - lb_config_overwrite in ['yes', 'no', 'prompt']
-        fail_msg: "lb_config_overwrite must be yes|no|prompt (got '{{ lb_config_overwrite }}')."
 
     - name: Load balancer - stat config files
       ansible.builtin.stat:
@@ -130,6 +142,7 @@
         owner: root
         group: root
         mode: "0640"
+        backup: yes
       no_log: "{{ lb_haproxy_stats_password | length > 0 }}"
       when: lb_conf_overwrites['haproxy.cfg'] | default('yes') == 'yes'
       notify: Restart haproxy
@@ -141,6 +154,7 @@
         owner: root
         group: root
         mode: "0600"
+        backup: yes
       no_log: "{{ lb_vrrp_auth_password | length > 0 }}"
       when: lb_conf_overwrites['keepalived.conf'] | default('yes') == 'yes'
       notify: Restart keepalived
