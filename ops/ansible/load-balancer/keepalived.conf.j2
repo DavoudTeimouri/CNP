@@ -17,7 +17,7 @@ vrrp_script chk_haproxy {
 vrrp_instance VI_1 {
     state {{ 'MASTER' if inventory_hostname == lb_master_vip_1_effective else 'BACKUP' }}
     interface {{ lb_vrrp_interface_effective }}
-    virtual_router_id {{ lb_vrrp_router_id_1 }}
+    virtual_router_id {{ lb_vrrp_router_id_1 | int }}
     priority {{ 150 if inventory_hostname == lb_master_vip_1_effective else 100 }}
     advert_int 1
     unicast_src_ip {{ lb_vrrp_src_ip_effective }}
@@ -43,7 +43,7 @@ vrrp_instance VI_1 {
 vrrp_instance VI_2 {
     state {{ 'MASTER' if inventory_hostname == lb_master_vip_2_effective else 'BACKUP' }}
     interface {{ lb_vrrp_interface_effective }}
-    virtual_router_id {{ lb_vrrp_router_id_2 }}
+    virtual_router_id {{ lb_vrrp_router_id_2 | int }}
     priority {{ 150 if inventory_hostname == lb_master_vip_2_effective else 100 }}
     advert_int 1
     unicast_src_ip {{ lb_vrrp_src_ip_effective }}

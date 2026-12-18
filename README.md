@@ -63,7 +63,7 @@ HAProxy + Keepalived on at least two servers, with two VRRP VIPs for active/acti
 
 - **Runs:** `ops/ansible/os-prep-external-load-balancer.yml`, then `ops/ansible/deploy-external-load-balancer.yml` against `-l external_load_balancer`.
 - **Requires:** two or more hosts in the group, two unused IPv4 VIPs, IP-valued `ansible_host` peers, and a shared VRRP-capable L2 path. No container runtime.
-- **Configs:** `/etc/haproxy/haproxy.cfg` and `/etc/keepalived/keepalived.conf` (per-host VRRP state/priority); config overwrite prompts and syntax validation before service start.
+- **Configs:** `/etc/haproxy/haproxy.cfg` and `/etc/keepalived/keepalived.conf`; overwrite prompts, candidate-file validation before live replacement, atomic install with backups, HAProxy-version-compatible logging.
 - **Later purposes:** append frontends/backends via `lb_haproxy_extra_config`; stats stay on localhost:8404 by default.
 
 → [Step 2 guide](docs/step-2-external-load-balancer.md) — architecture, inventory, VIP inputs, deploy/verify, failover test, backend examples.

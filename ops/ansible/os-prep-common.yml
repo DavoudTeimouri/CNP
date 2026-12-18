@@ -392,7 +392,7 @@
         masked: yes
       when: os_prep_swap_off | bool
       register: systemd_swap_result
-      ignore_errors: yes
+      failed_when: false  # best-effort optional swap unit; final active-swap assertion enforces result
 
     - name: Disable swap - mask swap.target to prevent any swap units
       ansible.builtin.systemd:
@@ -402,7 +402,7 @@
         masked: yes
       when: os_prep_swap_off | bool
       register: swap_target_result
-      ignore_errors: yes
+      failed_when: false  # best-effort optional swap unit; final active-swap assertion enforces result
 
     - name: Disable swap - find all active .swap units
       ansible.builtin.shell: systemctl list-units --type=swap --state=active --no-legend | awk '{print $1}'
@@ -421,7 +421,7 @@
       when:
         - os_prep_swap_off | bool
         - (active_swap_units.stdout_lines | default([]) | length) > 0
-      ignore_errors: yes
+      failed_when: false  # best-effort optional swap unit; final active-swap assertion enforces result
 
     - name: Disable swap - disable zram-generator if present
       ansible.builtin.systemd:
@@ -431,7 +431,7 @@
         masked: yes
       when: os_prep_swap_off | bool
       register: zram_result
-      ignore_errors: yes
+      failed_when: false  # best-effort optional swap unit; final active-swap assertion enforces result
 
     - name: Warn for swap handling failures
       ansible.builtin.debug:
@@ -439,6 +439,21 @@
       when:
         - os_prep_swap_off | bool
         - (swapoff_result.failed | default(false)) or (fstab_result.failed | default(false))
+
+    - name: Disable swap - verify no active swap remains
+      ansible.builtin.command: swapon --show --noheadings
+      when: os_prep_swap_off | bool
+      register: swap_verify_result
+      changed_when: false
+      failed_when: false  # probe: output checked by following assertion; command absence reported there
+
+    - name: Disable swap - assert no active swap remains
+      ansible.builtin.assert:
+        that:
+          - swap_verify_result.rc | default(1) == 0
+          - (swap_verify_result.stdout | default('') | trim | length) == 0
+        fail_msg: "Swap is still active or could not be verified. Review swapoff/systemd tasks and /etc/fstab."
+      when: os_prep_swap_off | bool
 
     # ----- Block: SSH compatibility report (read-only) -----
     # Description: reads PermitRootLogin/PasswordAuthentication/AllowUsers etc. and logs them.
@@ -449,9 +464,11 @@
         set -o pipefail
         if [[ ! -f /etc/ssh/sshd_config ]]; then echo "sshd_config=absent"; exit 0; fi
         for k in PermitRootLogin PasswordAuthentication PubkeyAuthentication AllowUsers AllowGroups; do
-          v=$(grep -E "^[[:space:]]*$k" /etc/ssh/sshd_config 2>/dev/null | tail -1 | awk '{print $2}' || true)
+          v=$(grep -hE "^[[:space:]]*$k" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -1 | awk '{print $2}' || true)
           echo "$k=${v:-<unset/default>}"
         done
+      args:
+        executable: /bin/bash
       register: ssh_compat_raw
       changed_when: false
       failed_when: false  # read-only probe: missing sshd_config/settings are reported, never a prep failure

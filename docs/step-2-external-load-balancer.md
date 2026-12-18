@@ -72,7 +72,7 @@ Set in `ops/ansible/vars/load-balancer.yml`, inventory/group vars, or `-e`:
 | `lb_haproxy_extra_config` | empty | Future frontends/backends appended verbatim |
 | `lb_packages` | family map | `haproxy`, `keepalived`, `procps(-ng)` |
 
-VRRP passwords are optional; when set they are limited to Keepalived's 8-character PASS format. Stats bind stays localhost unless you deliberately secure and expose it.
+VRRP passwords are optional and limited to Keepalived's 8-character PASS format. VIPs, peers, source, and stats bind require full IPv4 syntax plus octets 0–255. VRIDs are normalized to integers before comparison/rendering. Stats bind must be IPv4, maxconn must be positive, stats port 1–65535, and stats credentials must not contain config-breaking whitespace (or `:` in the username). Stats stay localhost unless deliberately secured and exposed.
 
 ## Prepare the hosts
 
@@ -109,12 +109,12 @@ ansible-playbook -i inventory.yml -l external_load_balancer \
 
 The playbook:
 
-1. Validates group size, strict IPv4 octets (0–255), distinct VRRP router IDs (1–255), preferred masters, interface/source address, peer IPs, credential pairs, and overwrite mode **before any directory or config changes**.
-2. Verifies `haproxy` and `keepalived` binaries are present.
-3. Stats and prompts before replacing `/etc/haproxy/haproxy.cfg` and `/etc/keepalived/keepalived.conf`.
-4. Renders per-host VRRP state/priority/peer configuration and HAProxy global/defaults/stats configuration.
-5. Runs `haproxy -c` and `keepalived --config-test` before starting services.
-6. Enables and starts both services, applying pending restarts through handlers.
+1. Validates group size, full IPv4 syntax and octets, normalized distinct VRRP router IDs, preferred masters, interface/source, peers, HAProxy numeric/listener/credential inputs, and overwrite mode **before any directory or config changes**.
+2. Verifies `haproxy` and `keepalived`, reads the HAProxy version, and selects compatible logging: HAProxy 1.8 uses `log 127.0.0.1 local0`; HAProxy ≥1.9 uses `log stdout format raw local0`.
+3. Stats and prompts before replacing `/etc/haproxy/haproxy.cfg` and `/etc/keepalived/keepalived.conf`; prompt answers must be exactly `yes` or `no`.
+4. Renders candidates to `/etc/haproxy/.haproxy.cfg.cnp.tmp` and `/etc/keepalived/.keepalived.conf.cnp.tmp` on the same filesystem as the live configs.
+5. Runs `haproxy -c` and `keepalived --config-test` on the **candidate** files. Invalid candidates never replace live configs; `always` cleanup removes temporary files.
+6. Valid candidates are copied atomically into place with timestamped backups, then services start/restart through handlers.
 
 ## Verify
 
@@ -122,7 +122,9 @@ Repository self-check (no target hosts needed):
 
 ```bash
 python3 ops/ansible/load-balancer-template-check.py
-# OK: two VIP masters/backups, distinct VRIDs, per-host sources/peers, weight 0, complete HAProxy backend
+# OK: VIP ownership, normalized VRIDs, per-host peers, weight 0, modern + HAProxy 1.8 logging
+# OK: haproxy -c accepted modern and legacy configs        (when haproxy installed)
+# OK: keepalived --config-test accepted both host configs (when keepalived installed)
 ```
 
 On each LB node:
@@ -188,8 +190,8 @@ haproxy -c -f /etc/haproxy/haproxy.cfg
 
 - HAProxy: `/etc/haproxy/haproxy.cfg` (0640), `/var/lib/haproxy/admin.sock`.
 - Keepalived: `/etc/keepalived/keepalived.conf` (0600).
-- Existing configs are never silently overwritten in `prompt` mode. Both template tasks use `backup: yes`, so replaced configs get timestamped sibling backups (e.g. `haproxy.cfg.<timestamp>`). Keep VM snapshots too; this step does not create a project data directory because HAProxy/Keepalived are OS services.
-- `haproxy -c` catches syntax errors before service restart. Keepalived `--config-test` catches invalid VRRP syntax.
+- Existing configs are never silently overwritten in `prompt` mode. Atomic install tasks use `backup: yes`, so replaced configs get timestamped sibling backups (e.g. `haproxy.cfg.<timestamp>`). Keep VM snapshots too; this step does not create a project data directory because HAProxy/Keepalived are OS services.
+- Candidate configs are validated before live replacement. A failed validator leaves the live files unchanged and removes temporary candidates; backups are created only for validated replacements.
 - VIP not appearing: check interface name, unused IP, VRRP router IDs, peer IPs, protocol 112/network policy, and `journalctl -u keepalived`.
 - HAProxy not proxying yet is expected: add a frontend/backend first.
 - Revert: restore the timestamped backup (or your saved `haproxy.cfg`/`keepalived.conf`), then `systemctl restart haproxy keepalived`.

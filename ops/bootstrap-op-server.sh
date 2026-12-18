@@ -183,22 +183,30 @@ log_step "Checking required repositories"
 # No interactive choice: source is preset via env (default: internet/default repos).
 PKG_SOURCE="${PKG_SOURCE:-internet}"
 INTERNAL_MIRROR_URL="${INTERNAL_MIRROR_URL:-}"
+INTERNAL_MIRROR_KEYRING="${INTERNAL_MIRROR_KEYRING:-}"
+OS_FAMILY="unknown"
 
 case "$OS_ID" in
   ubuntu*|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
+    OS_FAMILY="debian"
     if [[ -n "${INTERNAL_MIRROR_URL:-}" ]]; then
       OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL}"
-    elif [[ "$OS_ID" == ubuntu* ]]; then
-      OS_REPO_CHECK_URL="https://archive.ubuntu.com/ubuntu/"
     else
-      OS_REPO_CHECK_URL="https://deb.debian.org/debian/"
+      case "$OS_ID" in
+        ubuntu*|linuxmint|pop|neon|elementary) OS_REPO_CHECK_URL="https://archive.ubuntu.com/ubuntu/" ;;
+        kali) OS_REPO_CHECK_URL="https://http.kali.org/kali/" ;;
+        raspbian) OS_REPO_CHECK_URL="https://archive.raspbian.org/raspbian/" ;;
+        devuan) OS_REPO_CHECK_URL="https://deb.devuan.org/merged/" ;;
+        *) OS_REPO_CHECK_URL="https://deb.debian.org/debian/" ;;
+      esac
     fi
     ;;
   rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
+    OS_FAMILY="redhat"
     if [[ "$PKG_SOURCE" == "internal" ]]; then
       OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-}"
     else
-      OS_REPO_CHECK_URL="$(grep -rhE '^baseurl=' /etc/yum.repos.d/*.repo 2>/dev/null | grep -oE 'https?://[^/[:space:]"]+' | head -n1 || true)"
+      OS_REPO_CHECK_URL="$(grep -rhE '^(baseurl|mirrorlist|metalink)=' /etc/yum.repos.d/*.repo 2>/dev/null | grep -oE 'https?://[^[:space:]"]+' | head -n1 || true)"
     fi
     ;;
   *) OS_REPO_CHECK_URL="${INTERNAL_MIRROR_URL:-}" ;;
@@ -212,8 +220,8 @@ CLONE_NEEDED="yes"
 check_repo() {
   local label="$1" url="$2"
   if [[ -z "$url" ]]; then
-    log_warn "Repository check skipped (no URL found): ${label}"
-    return 0
+    log_failure "  UNRESOLVED: ${label} (no repository URL found)"
+    return 1
   fi
   log_info "  ${label}: ${url}"
   if curl -fsI -m 10 -o /dev/null "$url"; then
@@ -233,7 +241,17 @@ log_info "  Root SSH key: $([[ -f /root/.ssh/id_ed25519 ]] && echo exists-will-k
 log_info "Required repositories:"
 
 REPO_FAIL=0
-check_repo "OS package repository" "$OS_REPO_CHECK_URL" || REPO_FAIL=$((REPO_FAIL+1))
+if [[ "$OS_FAMILY" == "redhat" && "$PKG_SOURCE" != "internal" ]] && command -v dnf >/dev/null 2>&1; then
+  log_info "  OS package repository: enabled dnf repositories (metadata refresh)"
+  if dnf -q -y makecache; then
+    log_success "  reachable: enabled dnf repositories"
+  else
+    log_failure "  UNREACHABLE: enabled dnf repositories (dnf makecache failed)"
+    REPO_FAIL=$((REPO_FAIL+1))
+  fi
+else
+  check_repo "OS package repository" "$OS_REPO_CHECK_URL" || REPO_FAIL=$((REPO_FAIL+1))
+fi
 check_repo "PyPI (Ansible)" "$PYPI_INDEX_URL" || REPO_FAIL=$((REPO_FAIL+1))
 if [[ "$CLONE_NEEDED" == "yes" ]]; then
   check_repo "GitHub (repo clone)" "$GITHUB_REPO_URL" || REPO_FAIL=$((REPO_FAIL+1))
@@ -255,15 +273,31 @@ if [[ "$PKG_SOURCE" == "internal" ]]; then
   case "$OS_ID" in
     ubuntu*|debian|linuxmint|pop|kali|raspbian|neon|elementary|mx|lmde|pardus|deepin|uos|devuan)
       cp -a /etc/apt/sources.list "/etc/apt/sources.list.bak.$(date +%s)" 2>/dev/null || true
-      CODENAME="${VERSION_CODENAME:-}"
+      CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+      APT_COMPONENTS="main"
       if [[ -z "$CODENAME" ]]; then
         case "$OS_ID" in
-          debian) CODENAME="trixie" ;;
+          ubuntu*|linuxmint|pop|neon|elementary) CODENAME="noble" ;;
+          kali) CODENAME="kali-rolling" ;;
           devuan) CODENAME="daedalus" ;;
-          *) CODENAME="noble" ;;
+          *) CODENAME="trixie" ;;
         esac
       fi
-      echo "deb [trusted=yes] ${INTERNAL_MIRROR_URL%/} ${CODENAME} main restricted universe multiverse" > /etc/apt/sources.list.d/cnp-internal.list
+      case "$OS_ID" in
+        ubuntu*|linuxmint|pop|neon|elementary) APT_COMPONENTS="main restricted universe multiverse" ;;
+      esac
+      if [[ -n "$INTERNAL_MIRROR_KEYRING" ]]; then
+        if [[ ! -f "$INTERNAL_MIRROR_KEYRING" ]]; then
+          log_error "INTERNAL_MIRROR_KEYRING does not exist: ${INTERNAL_MIRROR_KEYRING}"
+          exit 1
+        fi
+        APT_AUTH_OPTION="signed-by=${INTERNAL_MIRROR_KEYRING}"
+      else
+        APT_AUTH_OPTION="trusted=yes"
+        log_warn "Internal apt mirror uses trusted=yes. Set INTERNAL_MIRROR_KEYRING=/path/to/keyring.gpg for signature verification."
+      fi
+      # Base URL only: apt itself fetches <base>/dists/<codename>/...; do not append /dists here.
+      echo "deb [${APT_AUTH_OPTION}] ${INTERNAL_MIRROR_URL%/} ${CODENAME} ${APT_COMPONENTS}" > /etc/apt/sources.list.d/cnp-internal.list
       ;;
     rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
       cp -a /etc/yum.repos.d "/etc/yum.repos.d.bak.$(date +%s)" 2>/dev/null || true
@@ -282,12 +316,12 @@ case "$OS_ID" in
     run_cmd "apt-get update" apt-get update -y
     run_cmd "Install base packages" apt-get install -y \
       python3 python3-pip git vim tmux curl wget jq \
-      bash-completion sudo iproute2 net-tools
+      bash-completion sudo iproute2 net-tools openssh-client openssl
     ;;
   rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
     run_cmd "Install base packages" dnf install -y \
       python3 python3-pip git vim-enhanced tmux curl wget jq bash-completion \
-      sudo iproute net-tools
+      sudo iproute net-tools openssh-clients openssl
     ;;
   *)
     log_error "Unsupported OS: ${OS_ID}"
@@ -298,8 +332,11 @@ esac
 # 4. Install Ansible via pip (system-wide, PEP 668 compat)
 log_step "Installing Ansible"
 # No pip self-upgrade: Debian/Ubuntu system pip has no RECORD file, pip cannot uninstall/upgrade itself (uninstall-no-record-file).
-run_cmd "Installing ansible-core" bash -c "PIP_FLAGS=(); pip3 install --help 2>/dev/null | grep -q -- '--break-system-packages' && PIP_FLAGS+=('--break-system-packages'); pip3 install 'ansible-core==2.17.4' \"\${PIP_FLAGS[@]}\""
-run_cmd "Installing ansible" bash -c "PIP_FLAGS=(); pip3 install --help 2>/dev/null | grep -q -- '--break-system-packages' && PIP_FLAGS+=('--break-system-packages'); pip3 install 'ansible==10.6.0' \"\${PIP_FLAGS[@]}\""
+if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'; then
+  log_error "Ansible-core 2.17 requires Python >=3.10; detected $(python3 --version 2>&1). Install a newer python3/pip or use a supported OS release. Nothing Ansible-related was installed."
+  exit 1
+fi
+run_cmd "Installing compatible Ansible pins" bash -c "PIP_FLAGS=(); pip3 install --help 2>/dev/null | grep -q -- '--break-system-packages' && PIP_FLAGS+=('--break-system-packages'); pip3 install 'ansible-core==2.17.6' 'ansible==10.6.0' \"\${PIP_FLAGS[@]}\""
 
 # No Galaxy install: collections used by playbooks (ansible.posix) ship with the ansible pip package.
 
@@ -411,6 +448,6 @@ echo "   # Add this key to ~/.ssh/authorized_keys on each target node"
 echo ""
 echo "2. Run OS preparation (still as root, no vault flag needed by default):"
 echo "   cd /workspace/ansible"
-echo "   ansible-playbook -i inventory.yml ops/ansible/os-prep-common.yml"
+echo "   ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep-common.yml"
 echo ""
 echo "=== Bootstrap finished $(date) ==="

@@ -9,7 +9,8 @@ The operation server is the control node. Everything runs from here.
 
 | Item | Value |
 |------|-------|
-| OS | Any supported Debian-family or RedHat-family release (see [Supported operating systems](supported-os.md)) |
+| OS | Supported Debian-family or RedHat-family release (see [Supported operating systems](supported-os.md)) |
+| Python | **Python ≥3.10 required** by `ansible-core 2.17`; bootstrap checks and stops before Ansible install if default `python3` is older |
 | CPU / RAM / Disk | 2 vCPU / 4 GB / 100 GB (minimum) |
 | Access | root via `sudo su -` (no extra user created) |
 | Network | Static IP or reserved DHCP, outbound to required repositories (preflight-checked) |
@@ -22,7 +23,7 @@ Bootstrap does **not ask** Internet vs internal. Before installing anything it p
 | Required repository | Default (Internet) | Internal preset |
 |---|---|---|
 | OS packages (apt) | `archive.ubuntu.com` (Ubuntu family) / `deb.debian.org` (Debian family) | `INTERNAL_MIRROR_URL` |
-| OS packages (dnf) | host from existing `/etc/yum.repos.d/*.repo` | `INTERNAL_MIRROR_URL` |
+| OS packages (dnf) | `dnf makecache` against enabled repositories (fails closed) | `INTERNAL_MIRROR_URL` |
 | PyPI (Ansible) | `https://pypi.org/simple/` | same (no internal PyPI support yet) |
 | GitHub (repo clone) | `https://github.com/DavoudTeimouri/CNP.git` | skipped if `/workspace/ansible` already cloned |
 
@@ -30,18 +31,22 @@ Preset a mirror without any prompt (environment, before run):
 
 ```bash
 PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/
+# Optional signature verification (recommended):
+INTERNAL_MIRROR_KEYRING=/root/internal-mirror.gpg PKG_SOURCE=internal INTERNAL_MIRROR_URL=https://repo.example.com/
 ```
 
 **Internal repository contract (what bootstrap configures)**
 
 | Distro family | File written | Content |
 |---------------|--------------|---------|
-| Ubuntu/Debian family | `/etc/apt/sources.list.d/cnp-internal.list` | `deb [trusted=yes] <INTERNAL_MIRROR_URL> <codename> main restricted universe multiverse` |
+| Ubuntu derivatives | `/etc/apt/sources.list.d/cnp-internal.list` | `deb [signed-by=<keyring>] <URL> <codename> main restricted universe multiverse` (`trusted=yes` only when no keyring is supplied) |
+| Debian/other apt derivatives | same | `deb [signed-by=<keyring>] <URL> <codename> main` (`trusted=yes` fallback) |
 | RHEL-family | `/etc/yum.repos.d/cnp-internal.repo` | `[cnp-internal]` `baseurl=<INTERNAL_MIRROR_URL>` `enabled=1` `gpgcheck=0` |
 
 Mirror requirements:
 
-- **apt:** `<URL>/dists/<codename>/` + `pool/` layout for `main restricted universe multiverse`. Codename from `/etc/os-release` (`VERSION_CODENAME`), fallback `noble` — wrong for Debian (e.g. `bookworm`); set correct mirror per distro.
+- **apt:** mirror serves `<URL>/dists/<codename>/` + `pool/`. The source line uses the **base URL**, not `/dists` — apt appends that path itself. Ubuntu-family components: `main restricted universe multiverse`; other apt families: `main`. Codename from `UBUNTU_CODENAME` (Ubuntu derivatives) or `VERSION_CODENAME`; fallbacks: Ubuntu family `noble`, Debian family `trixie`, Devuan `daedalus`, Kali `kali-rolling`.
+- **apt trust:** set `INTERNAL_MIRROR_KEYRING=/path/to/keyring.gpg` for `signed-by=` verification. Without it bootstrap uses `trusted=yes` and warns; use only on a trusted network.
 - **dnf:** `<URL>` must contain `repodata/` + RPMs for this distro/release/arch (single repo, no per-release sub-path handling).
 
 Backups: `/etc/apt/sources.list.bak.<ts>` / `/etc/yum.repos.d.bak.<ts>/`. Revert: remove `cnp-internal.*` file, restore backup if needed.
@@ -142,7 +147,7 @@ all:
 
 ```bash
 # Run OS preparation (still as root):
-cd $REPO_ROOT
+cd /workspace/ansible
 ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep-common.yml  # add --vault-password-file only if vault enabled
 ```
 
@@ -152,7 +157,7 @@ ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep-common.yml  #
 1. Detect OS (any Debian-family or RedHat-family `ID` in `/etc/os-release`)
 2. Show + check required repositories and configuration; stop if any unavailable (nothing installed)
 3. Install base packages from checked source
-4. Install Ansible via pip (`--break-system-packages`, PEP 668)
+4. Check Python ≥3.10, then install compatible pins together via pip: `ansible-core==2.17.6` + `ansible==10.6.0` (`--break-system-packages`, PEP 668)
 5. Create `/workspace/{ansible,playbooks,inventory,backups,scripts}` owned by `root:root`
 6. Generate ed25519 SSH key for `root` (public key shown)
 7. Vault password file — OPTIONAL, skipped unless `USE_VAULT=yes`
@@ -165,7 +170,7 @@ Every step: logged, failures stop the play (only labeled probes suppress), confi
 ## Configuration
 <!-- Section: Configuration -->
 
-Baseline variables live in `ops/ansible/vars/common.yml` (split by scope: `common/runtime/artifact/harbor/nexus.yml`). Override via `-e` or inventory.
+Baseline variables live in `ops/ansible/vars/common.yml` (split by scope: `common/runtime/artifact/harbor/nexus/load-balancer.yml`). Override via `-e` or inventory.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -196,7 +201,7 @@ sudo su - && bash ops/bootstrap-op-server.sh
 ### Upgrade Ansible
 
 ```bash
-pip3 install --upgrade 'ansible-core==2.17.4' 'ansible==10.6.0' --break-system-packages
+pip3 install --upgrade 'ansible-core==2.17.6' 'ansible==10.6.0' --break-system-packages
 ```
 
 ### Backup / revert
@@ -222,7 +227,7 @@ cp -a /workspace/backups/ /workspace/backups.prev/
 Fix is already in `ops/bootstrap-op-server.sh`:
 
 ```bash
-pip3 install --break-system-packages 'ansible-core==2.17.4' 'ansible==10.6.0'
+pip3 install --break-system-packages 'ansible-core==2.17.6' 'ansible==10.6.0'
 ```
 
 If you see this on a manual run, use a venv instead: `python3 -m venv /workspace/venv && /workspace/venv/bin/pip install ansible`.

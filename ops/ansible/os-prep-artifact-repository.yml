@@ -52,6 +52,9 @@
       register: artifact_role_services
       changed_when: (artifact_role_services.changed | default(false))
 
+    - name: Artifact-repository role - ensure bridge netfilter module before sysctls
+      ansible.builtin.include_tasks: bridge-netfilter.yml
+
     - name: Artifact-repository role - apply role sysctl (sysctl/artifact-repository.yml)
       ansible.posix.sysctl:
         name: "{{ item.key }}"
@@ -71,4 +74,4 @@
         sysctl_set: yes
         state: present
         reload: yes
-      when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
+      when: (ansible_facts.sysctl['vm.max_map_count'] | default(0) | int) < 262144

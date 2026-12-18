@@ -40,6 +40,9 @@
       when: container_runtime_effective not in ['docker', 'podman']
       register: container_choice_result
 
+    - name: Container runtime - ensure bridge netfilter module before sysctls
+      ansible.builtin.include_tasks: bridge-netfilter.yml
+
     - name: Container runtime - apply role sysctl (sysctl/container-runtime.yml)
       ansible.posix.sysctl:
         name: "{{ item.key }}"
@@ -59,7 +62,7 @@
         sysctl_set: yes
         state: present
         reload: yes
-      when: (ansible_facts.sysctl.vm.max_map_count | default(0) | int) < 262144
+      when: (ansible_facts.sysctl['vm.max_map_count'] | default(0) | int) < 262144
 
     # ----- Block: Runtime packages + Compose check -----
     # Description: install Docker/Podman packages for this OS family (container_runtime_packages),

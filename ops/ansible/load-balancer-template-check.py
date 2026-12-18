@@ -7,6 +7,9 @@ Requires jinja2 (already installed with Ansible). No target hosts needed.
 """
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import jinja2
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,7 +22,7 @@ base = {
     "lb_vip_2": "192.0.2.11",
     "lb_vrrp_interface_effective": "eth0",
     "lb_vrrp_router_id_1": 51,
-    "lb_vrrp_router_id_2": 52,
+    "lb_vrrp_router_id_2": "52",  # string input must render as the same numeric VRID
     "lb_master_vip_1_effective": "lb-01",
     "lb_master_vip_2_effective": "lb-02",
     "lb_vrrp_auth_password": "ChangeM1",
@@ -39,13 +42,14 @@ base = {
 }
 
 
-def render(name, host, peer, src_ip):
+def render(name, host, peer, src_ip, legacy_haproxy=False):
     ctx = dict(
         base,
         inventory_hostname=host,
         lb_peer_ips=[peer],
         lb_vrrp_src_ip_effective=src_ip,
         ansible_default_ipv4={"address": src_ip},
+        lb_haproxy_legacy_syslog=legacy_haproxy,
     )
     out = env.from_string((LB / name).read_text()).render(**ctx)
     assert "{{" not in out and "{%" not in out, name
@@ -75,8 +79,45 @@ for host, text, own, other, src, peer in (
 
 ha = render("haproxy.cfg.j2", "lb-01", "192.0.2.22", "192.0.2.21")
 assert "maxconn 4096" in ha
+assert "log stdout format raw local0" in ha
 assert "bind 127.0.0.1:8404" in ha
 assert "stats auth" not in ha
 assert "frontend web_in" in ha and "default_backend app" in ha
 assert "backend app" in ha and "server app1 192.0.2.31:8080 check" in ha
-print("OK: two VIP masters/backups, distinct VRIDs, per-host sources/peers, weight 0, complete HAProxy backend")
+ha_legacy = render("haproxy.cfg.j2", "lb-01", "192.0.2.22", "192.0.2.21", legacy_haproxy=True)
+assert "log 127.0.0.1 local0" in ha_legacy
+assert "log stdout" not in ha_legacy
+print("OK: VIP ownership, normalized VRIDs, per-host peers, weight 0, modern + HAProxy 1.8 logging")
+
+# Optional native validators when binaries exist; skipped binaries are reported,
+# never treated as a pass. This catches real HAProxy/Keepalived syntax errors.
+with tempfile.TemporaryDirectory(prefix="cnp-lb-render-") as tmp:
+    tmp = Path(tmp)
+    configs = {
+        "haproxy-modern.cfg": ha,
+        "haproxy-legacy.cfg": ha_legacy,
+        "keepalived-lb01.conf": one,
+        "keepalived-lb02.conf": two,
+    }
+    for name, text in configs.items():
+        (tmp / name).write_text(text)
+    if shutil.which("haproxy"):
+        for name in ("haproxy-modern.cfg", "haproxy-legacy.cfg"):
+            result = subprocess.run(
+                ["haproxy", "-c", "-f", str(tmp / name)],
+                text=True, capture_output=True,
+            )
+            assert result.returncode == 0, f"{name}: {result.stdout}\n{result.stderr}"
+        print("OK: haproxy -c accepted modern and legacy configs")
+    else:
+        print("SKIP: haproxy binary unavailable")
+    if shutil.which("keepalived"):
+        for name in ("keepalived-lb01.conf", "keepalived-lb02.conf"):
+            result = subprocess.run(
+                ["keepalived", "--config-test", "-f", str(tmp / name)],
+                text=True, capture_output=True,
+            )
+            assert result.returncode == 0, f"{name}: {result.stdout}\n{result.stderr}"
+        print("OK: keepalived --config-test accepted both host configs")
+    else:
+        print("SKIP: keepalived binary unavailable")

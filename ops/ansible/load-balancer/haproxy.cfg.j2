@@ -1,7 +1,11 @@
 # HAProxy configuration rendered by deploy-external-load-balancer.yml.
 # Future frontends/backends are appended from lb_haproxy_extra_config.
 global
+{% if lb_haproxy_legacy_syslog | default(false) %}
+    log 127.0.0.1 local0
+{% else %}
     log stdout format raw local0
+{% endif %}
     chroot /var/lib/haproxy
     stats socket /var/lib/haproxy/admin.sock mode 660 level admin
     stats timeout 30s

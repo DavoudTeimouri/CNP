@@ -47,7 +47,7 @@ What it does:
 
 1. (Standalone only) run common prep for this host first — this playbook does **not** import it. Role wrappers (e.g. artifact-repository) import common → runtime → role automatically.
 2. Prompts/preset runtime (decision dumps are opt-in examples; playbooks print no config dump).
-3. Applies runtime sysctl from `ops/ansible/sysctl/container-runtime.yml` (`container_sysctl`: bridge forwarding + ingress backlog/port-range only — keys matching distro defaults omitted; `vm.max_map_count` floor 262144 applied only-if-low).
+3. Loads and persists `br_netfilter` (`/etc/modules-load.d/br_netfilter.conf`) before applying runtime sysctl from `ops/ansible/sysctl/container-runtime.yml`. The `vm.max_map_count` floor 262144 is applied only when the bracket-lookup current value is lower.
 4. Installs runtime packages (`container_runtime_packages[docker|podman][Debian|RedHat]`).
 5. **Docker:** renders `/etc/docker/daemon.json` (backup + prompt before overwrite), optional proxy drop-in, enables/starts service. Verify with `docker info`.
 6. **Podman:** renders `/etc/containers/registries.conf` (mirrors + insecure) and `containers.conf` (runtime/network/log). Verify with `podman info`.
@@ -64,4 +64,4 @@ Existing `daemon.json` / `registries.conf` prompt before overwrite; backups kept
 ## Sysctl ownership
 <!-- Section: Sysctl ownership -->
 
-Runtime sysctl lives in `ops/ansible/sysctl/container-runtime.yml`, applied only here. Artifact-repository sysctl (`sysctl/artifact-repository.yml`) still applies on artifact hosts via its wrapper — overlapping bridge keys are identical by design, DB/JVM extras stay role-owned. Both files keep only non-default deltas; `vm.max_map_count` is a floor (262144) applied only-if-low.
+Runtime sysctl lives in `ops/ansible/sysctl/container-runtime.yml`, applied only after `br_netfilter` is loaded and persisted. Artifact-repository sysctl (`sysctl/artifact-repository.yml`) still applies on artifact hosts via its wrapper — overlapping bridge keys are identical by design, DB/JVM extras stay role-owned. `vm.max_map_count` uses `ansible_facts.sysctl['vm.max_map_count']` and is a floor (262144), never lowering higher values.
