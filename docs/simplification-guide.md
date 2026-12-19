@@ -193,7 +193,9 @@ python3 ops/ansible/vars-failure-policy-check.py          # vars once + annotate
 bash -n ops/bootstrap-op-server.sh                        # bootstrap syntax
 ansible-playbook --syntax-check -i inventory.yml \
   ops/ansible/os-prep-common.yml ops/ansible/os-prep-artifact-repository.yml \
-  ops/ansible/os-prep-container-runtime.yml ops/ansible/deploy-artifact-repository.yml
+  ops/ansible/os-prep-container-runtime.yml ops/ansible/deploy-artifact-repository.yml \
+  ops/ansible/os-prep-external-load-balancer.yml ops/ansible/deploy-external-load-balancer.yml
+python3 ops/ansible/load-balancer-template-check.py   # LB render + native validator checks
 ansible-playbook -i inventory.yml -l op-server ops/ansible/os-prep-common.yml --check --diff
 ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml \
   -e artifact_manager=harbor -e harbor_admin_password=... -e harbor_db_password=... --check --diff
