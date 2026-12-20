@@ -31,7 +31,7 @@ Override with `-e` or the split files in `ops/ansible/vars/` (`artifact.yml` com
 ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/os-prep-artifact-repository.yml
 ```
 
-Role wrapper imports `os-prep-common.yml` first, then container-runtime infrastructure (`os-prep-container-runtime.yml` — Docker|Podman, not a role), then artifact-repository-role extras (packages/services from `vars/common.yml`; sysctl from `ops/ansible/sysctl/artifact-repository.yml` — `artifact_sysctl`). Each future role gets its own `os-prep-<role>.yml` wrapper + `sysctl/<role>.yml`; common logic stays shared and applies **no** sysctl.
+Role wrapper imports `os-prep-common.yml` first, then container-runtime infrastructure (`os-prep-container-runtime.yml` — Docker|Podman, not a role), then artifact-repository-role extras (packages/services from `vars/common.yml`; sysctl from `ops/ansible/sysctl/artifact-repository.yml` — `artifact_repository_sysctl`). Each future role gets its own `os-prep-<role>.yml` wrapper + `sysctl/<role>.yml`; common logic stays shared and applies **no** sysctl.
 
 `br_netfilter` is loaded and persisted before bridge sysctls. Artifact-repository sysctl (trimmed to non-default values only): bridge/ip forwarding (`net.ipv4.ip_forward`, `bridge-nf-call-*`, default OFF) for container networking; ingress backlog/port-range for push/pull bursts; `vm.overcommit_memory=1`, `vm.swappiness=10` for DB/cache stability. `vm.max_map_count` applied only-if-low (floor 262144, never lowers higher defaults). Keys matching modern distro defaults (`somaxconn=4096`, `tcp_tw_reuse=2`, `fs.file-max`/`nr_open`, RAM-scaled `tcp_max_syn_backlog`) are intentionally omitted.
 

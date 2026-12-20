@@ -50,10 +50,10 @@
         sysctl_set: yes
         state: present
         reload: yes
-      loop: "{{ container_sysctl | dict2items }}"
-      when: (container_sysctl | default({}) | length) > 0
-      register: container_sysctl_result
-      changed_when: (container_sysctl_result.changed | default(false))
+      loop: "{{ container_runtime_sysctl | dict2items }}"
+      when: (container_runtime_sysctl | default({}) | length) > 0
+      register: container_runtime_sysctl_result
+      changed_when: (container_runtime_sysctl_result.changed | default(false))
 
     - name: Container runtime - ensure vm.max_map_count floor (only-if-low, never lowers)
       ansible.posix.sysctl:

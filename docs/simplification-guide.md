@@ -28,11 +28,11 @@ One file, `ops/ansible/vars/main.yml` (237 lines, 115 keys), loaded by every pla
 | File | Keys | Loaded by |
 |------|------|-----------|
 | `ops/ansible/vars/common.yml` | 22 | All plays (baseline: chrony, services, SELinux/swap, base packages, updates, role maps, overwrite policy) |
-| `ops/ansible/vars/runtime.yml` | 20 | `os-prep-container-runtime.yml` (+ wrapper import chain) |
+| `ops/ansible/vars/runtime.yml` | 22 | `os-prep-container-runtime.yml` (+ wrapper import chain) |
 | `ops/ansible/vars/artifact.yml` | 15 | `deploy-artifact-repository.yml`, `os-prep-artifact-repository.yml` |
 | `ops/ansible/vars/harbor.yml` | 30 | Deploy play (Harbor selected; all manager files load together — see note) |
 | `ops/ansible/vars/nexus.yml` | 10 | Deploy play |
-| `ops/ansible/vars/load-balancer.yml` | 20 | Step 2 HAProxy + Keepalived (VIPs, VRRP source/interface, stats, packages) |
+| `ops/ansible/vars/load-balancer.yml` | 18 | Step 2 HAProxy + Keepalived (VIPs, VRRP source/interface, stats, packages) |
 | `ops/ansible/vars/squid.yml` | — | **Deleted** (see §3) |
 
 Notes:

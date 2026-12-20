@@ -122,7 +122,7 @@ Repository self-check (no target hosts needed):
 
 ```bash
 python3 ops/ansible/load-balancer-template-check.py
-# OK: VIP ownership, normalized VRIDs, per-host peers, weight 0, modern + HAProxy 1.8 logging
+# OK: VIP ownership, normalized VRIDs, per-host peers, weight 75, modern + HAProxy 1.8 logging
 # OK: haproxy -c accepted modern and legacy configs        (when haproxy installed)
 # OK: keepalived --config-test accepted both host configs (when keepalived installed)
 ```

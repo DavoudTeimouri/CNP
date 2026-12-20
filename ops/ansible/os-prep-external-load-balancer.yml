@@ -43,6 +43,6 @@
         sysctl_set: yes
         reload: yes
       loop: "{{ (external_load_balancer_sysctl | default({})) | dict2items }}"
-      when: (lb_sysctl | default({}) | length) > 0
-      register: lb_sysctl_result
-      changed_when: lb_sysctl_result.changed | default(false)
+      when: (external_load_balancer_sysctl | default({}) | length) > 0
+      register: external_load_balancer_sysctl_result
+      changed_when: external_load_balancer_sysctl_result.changed | default(false)

@@ -9,7 +9,7 @@
 # tcp_tw_reuse (2), fs.file-max (unlimited), fs.nr_open (1048576),
 # vm.max_map_count handled in playbook only-if-low (see below).
 # Kept: bridge forwarding (default OFF) + ingress backlog/port-range for containers.
-container_sysctl:
+container_runtime_sysctl:
   net.ipv4.ip_forward: 1
   net.ipv6.conf.all.forwarding: 1
   net.bridge.bridge-nf-call-iptables: 1

@@ -88,7 +88,7 @@ assert "backend app" in ha and "server app1 192.0.2.31:8080 check" in ha
 ha_legacy = render("haproxy.cfg.j2", "lb-01", "192.0.2.22", "192.0.2.21", legacy_haproxy=True)
 assert "log 127.0.0.1 local0" in ha_legacy
 assert "log stdout" not in ha_legacy
-print("OK: VIP ownership, normalized VRIDs, per-host peers, weight 0, modern + HAProxy 1.8 logging")
+print("OK: VIP ownership, normalized VRIDs, per-host peers, weight 75, modern + HAProxy 1.8 logging")
 
 # Optional native validators when binaries exist; skipped binaries are reported,
 # never treated as a pass. This catches real HAProxy/Keepalived syntax errors.

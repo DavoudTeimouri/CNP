@@ -62,7 +62,7 @@
         sysctl_set: yes
         state: present
         reload: yes
-      loop: "{{ artifact_sysctl | dict2items }}"
-      when: (artifact_sysctl | default({}) | length) > 0
+      loop: "{{ artifact_repository_sysctl | dict2items }}"
+      when: (artifact_repository_sysctl | default({}) | length) > 0
       register: artifact_role_sysctl
       changed_when: (artifact_role_sysctl.changed | default(false))
