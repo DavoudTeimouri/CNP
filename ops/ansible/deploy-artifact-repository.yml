@@ -91,7 +91,7 @@
       ansible.builtin.debug:
         msg: >-
           Step 1 skipped (artifact_manager=skip). Later steps use:
-          artifact_url=https://{{ artifact_hostname }} (or your existing artifact repository),
+          artifact_url={{ 'https://' if (artifact_tls_cert | length > 0 and artifact_manager_effective == 'harbor') else 'http://' }}{{ artifact_hostname }}{% if artifact_manager_effective == 'nexus' %}:{{ nexus_docker_hosted_port }}{% elif artifact_manager_effective == 'harbor' and (artifact_https_port | int) != 443 and artifact_tls_cert | length > 0 %}:{{ artifact_https_port }}{% endif %} (or your existing artifact repository),
           artifact_insecure={{ 'false' if artifact_tls_cert | length > 0 else 'true' }},
           credentials via -e/vault-if-enabled (artifact_admin_user={{ artifact_admin_user }}).
           Nothing installed. Re-run with -e artifact_manager=harbor|nexus to deploy.
@@ -125,7 +125,7 @@
       ignore_unreachable: true
 
     - name: Artifact - check container runtime present
-      ansible.builtin.command: "{{ 'docker --version' if container_runtime | default('docker') == 'docker' else 'podman --version' }}"
+      ansible.builtin.command: "{{ 'docker --version' if container_runtime_effective == 'docker' else 'podman --version' }}"
       register: artifact_runtime_check
       failed_when: false  # probe: result for optional example hint; missing runtime surfaces at compose up
       changed_when: false
@@ -253,7 +253,7 @@
       changed_when: artifact_offline_copy_result.changed | default(false)
 
     - name: Artifact - docker load offline images
-      ansible.builtin.command: "{{ 'docker load -i ' if container_runtime | default('docker') == 'docker' else 'podman load -i ' }}{{ artifact_compose_dir }}/{{ artifact_offline_tar_found | basename }}"
+      ansible.builtin.command: "{{ 'docker load -i ' if container_runtime_effective == 'docker' else 'podman load -i ' }}{{ artifact_compose_dir }}/{{ artifact_offline_tar_found | basename }}"
       when:
         - artifact_manager_effective in ['harbor', 'nexus']
         - artifact_image_source_effective == 'offline'
@@ -513,7 +513,7 @@
       changed_when: harbor_proxy_render_result.changed | default(false)
 
     - name: Harbor - validate compose file
-      ansible.builtin.command: "{{ 'docker compose config -q' if container_runtime | default('docker') == 'docker' else 'podman-compose config -q' }}"
+      ansible.builtin.command: "{{ 'docker compose config -q' if container_runtime_effective == 'docker' else 'podman-compose config -q' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
       when:
@@ -523,7 +523,7 @@
       changed_when: false
 
     - name: Harbor - compose up
-      ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
+      ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime_effective == 'docker' else 'podman-compose up -d' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
       when:
@@ -546,7 +546,7 @@
       changed_when: nexus_compose_result.changed | default(false)
 
     - name: Nexus - validate compose file
-      ansible.builtin.command: "{{ 'docker compose config -q' if container_runtime | default('docker') == 'docker' else 'podman-compose config -q' }}"
+      ansible.builtin.command: "{{ 'docker compose config -q' if container_runtime_effective == 'docker' else 'podman-compose config -q' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
       when:
@@ -556,7 +556,7 @@
       changed_when: false
 
     - name: Nexus - compose up
-      ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime | default('docker') == 'docker' else 'podman-compose up -d' }}"
+      ansible.builtin.command: "{{ 'docker compose up -d' if container_runtime_effective == 'docker' else 'podman-compose up -d' }}"
       args:
         chdir: "{{ artifact_compose_dir }}"
       when:

@@ -127,7 +127,7 @@ services:
     volumes:
       - {{ artifact_data_root }}/harbor/config/core/app.conf:/etc/core/app.conf:ro
       - {{ harbor_data_volume }}/secret/core/private_key.pem:/etc/core/private_key.pem:ro
-      - {{ harbor_data_volume }}/secret/keys/secretkey:/etc/core/key:ro
+      - {{ harbor_data_volume }}/secret/keys/core_secret:/etc/core/key:ro
       - {{ artifact_data_root }}/harbor/config/core/certificates:/etc/core/certificates:ro
       - {{ artifact_data_root }}/harbor/config/shared/trust-certificates:/harbor_cust_cert:ro
     networks:

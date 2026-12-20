@@ -66,12 +66,3 @@
       when: (artifact_sysctl | default({}) | length) > 0
       register: artifact_role_sysctl
       changed_when: (artifact_role_sysctl.changed | default(false))
-
-    - name: Artifact-repository role - ensure vm.max_map_count floor (only-if-low, never lowers)
-      ansible.posix.sysctl:
-        name: vm.max_map_count
-        value: "262144"
-        sysctl_set: yes
-        state: present
-        reload: yes
-      when: (ansible_facts.sysctl['vm.max_map_count'] | default(0) | int) < 262144

@@ -154,7 +154,7 @@ ip addr show dev eth0
 systemctl start haproxy
 ```
 
-Test one VIP at a time and restore service before testing the other. Keepalived's HAProxy check (`pgrep -x haproxy`) uses `weight 0`: a failed check puts that VRRP instance into FAULT so the peer takes the VIP (priority arithmetic cannot strand it on the failed host).
+Test one VIP at a time and restore service before testing the other. Keepalived's HAProxy check (`pgrep -x haproxy`) uses `weight 75`: a failed check drops that VRRP instance priority below the peer (150→75 vs 100), so the peer takes the VIP; when HAProxy returns, priority goes back to 150 and the preferred owner preempts.
 
 ## Add purposes later
 

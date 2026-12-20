@@ -74,7 +74,8 @@ for host, text, own, other, src, peer in (
     assert f"        {peer}" in text, host
     assert "auth_pass ChangeM1" in text
     assert "pgrep -x haproxy" in text
-    assert "weight 0" in text
+    assert "weight 75" in text
+    assert "weight 0" not in text
     assert "weight -40" not in text
 
 ha = render("haproxy.cfg.j2", "lb-01", "192.0.2.22", "192.0.2.21")

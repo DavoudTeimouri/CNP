@@ -62,7 +62,7 @@
         sysctl_set: yes
         state: present
         reload: yes
-      when: (ansible_facts.sysctl['vm.max_map_count'] | default(0) | int) < 262144
+      when: ansible_facts.sysctl is defined and (ansible_facts.sysctl['vm.max_map_count'] | default(0) | int) < 262144
 
     # ----- Block: Runtime packages + Compose check -----
     # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
