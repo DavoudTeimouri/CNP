@@ -20,7 +20,7 @@ Ceph Squid (v19) deployed with cephadm on separated MON and OSD hosts: odd-count
 
 - **cephadm bootstrap** runs once on the first MON host (`mon-01`). It generates `/etc/ceph/ceph.conf` + `cephadm.conf` and starts MON/mgr containers.
 - Remaining MONs join via `ceph orch host add ... --labels mon` + `ceph orch apply mon`.
-- OSD hosts join via `ceph orch host add ... --labels osd`; BlueStore OSDs are created only on explicitly listed devices (`ceph orch daemon add osd <host>:data_devices=/dev/sdb,/dev/sdc`).
+- OSD hosts join via `ceph orch host add ... --labels osd`; BlueStore OSDs are created only on explicitly listed devices (`ceph orch daemon add osd <host>:sdb` — one invocation per device).
 - No co-location: MON and OSD groups are disjoint; a host is never in both.
 - Container runtime (Docker|Podman via `os-prep-container-runtime.yml`) is prepped on every Ceph host **before** `os-prep-ceph.yml` (order: common -> container-runtime -> ceph); cephadm then pulls and runs the Ceph containers itself.
 
@@ -34,7 +34,7 @@ Ceph Squid (v19) deployed with cephadm on separated MON and OSD hosts: odd-count
 6. One dedicated disk per OSD device (JBOD; no RAID0/RAID5 across OSD devices), no swap on Ceph hosts.
 7. At least 3 OSD devices when `ceph_osd_devices` is non-empty — deploy refuses fewer (replicated size 3 / min_size 2).
 8. Take VM snapshots/backups before the first deploy run on any target.
-9. `deploy-ceph.yml` distributes the bootstrap host's root SSH public key to all Ceph hosts so cephadm can reach them — root SSH on targets is required.
+9. `deploy-ceph.yml` distributes cephadm's cluster SSH public key (`/etc/ceph/ceph.pub`, created at bootstrap) to all Ceph hosts so cephadm can reach them — root SSH on targets is required. This is NOT the root `id_rsa.pub`; cephadm generates its own keypair.
 
 ## Inventory example
 
@@ -145,7 +145,7 @@ The playbook:
 3. Bootstraps cephadm once on the first MON (`cephadm bootstrap --mon-ip <IP> --registry-url quay.io --skip-dashboard`); skipped when `/etc/ceph/ceph.conf` already exists (idempotent).
 4. Adds missing MON hosts to the orchestrator (`ceph orch host add ... --labels mon`) and applies MON placement across all MONs.
 5. Adds missing OSD hosts (`--labels osd`).
-6. OSD devices: zaps listed devices only when `ceph_osd_zap=true`, then `ceph orch daemon add osd <host>:data_devices=/dev/<dev1>,/dev/<dev2>` per host — never auto-zap, never `all-available-devices`. Hosts not in `ceph_osd_devices` get no OSD changes.
+6. OSD devices: zaps listed devices only when `ceph_osd_zap=true` (`ceph orch device zap <host> /dev/<dev> --force`), then `ceph orch daemon add osd <host>:<dev>` per device — never auto-zap, never `all-available-devices`. Hosts not in `ceph_osd_devices` get no OSD changes.
 7. CRUSH: sets `osd_pool_default_size=3` / `osd_pool_default_min_size=2`, creates replicated `rbd` pool with size 3 / min_size 2 when missing.
 8. Disables telemetry (`ceph telemetry off`). Dashboard stays off unless `ceph_dashboard_enabled=true` (password via `-e`/vault; `no_log` on credential tasks — no secrets in output or history).
 9. `/etc/ceph/ceph.conf`: untouched — cephadm bootstrap creates and owns it; this playbook never renders or overwrites it. Re-run safe.

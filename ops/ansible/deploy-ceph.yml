@@ -104,27 +104,6 @@
       run_once: true
       changed_when: false
 
-    # ----- SSH key distribution: cephadm needs root SSH to every Ceph host -----
-    - name: Ceph - read bootstrap host SSH public key
-      ansible.builtin.slurp:
-        path: /root/.ssh/id_rsa.pub
-      delegate_to: "{{ ceph_bootstrap_host_effective }}"
-      run_once: true
-      register: ceph_ssh_pub_key
-      changed_when: false
-
-    - name: Ceph - store bootstrap SSH public key on bootstrap hostvars
-      ansible.builtin.set_fact:
-        ceph_ssh_pub_key_decoded: "{{ ceph_ssh_pub_key.content | b64decode }}"
-      delegate_to: "{{ ceph_bootstrap_host_effective }}"
-      run_once: true
-
-    - name: Ceph - distribute bootstrap SSH public key to all Ceph hosts
-      ansible.builtin.authorized_key:
-        user: root
-        key: "{{ hostvars[ceph_bootstrap_host_effective].ceph_ssh_pub_key_decoded }}"
-        state: present
-
     # ----- cephadm bootstrap (once; skipped when /etc/ceph/ceph.conf already exists) -----
     - name: Ceph - stat existing ceph.conf on bootstrap host
       ansible.builtin.stat:
@@ -144,6 +123,27 @@
       register: ceph_bootstrap_result
       changed_when: (ceph_bootstrap_result.rc | default(1)) == 0
       when: not (ceph_conf_stat.stat.exists | default(false))
+
+    # ----- cephadm SSH trust: cluster key is /etc/ceph/ceph.pub (NOT root's id_rsa) -----
+    # cephadm generates its own keypair at bootstrap time (docs: ssh-copy-id -f -i
+    # /etc/ceph/ceph.pub root@mon2). It does NOT use ~/.ssh/id_rsa. Distribute the
+    # cluster pubkey to every Ceph host after bootstrap.
+    - name: Ceph - read cephadm cluster SSH public key
+      ansible.builtin.slurp:
+        path: /etc/ceph/ceph.pub
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_cephadm_pub_key
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - distribute cephadm cluster SSH public key to all Ceph hosts
+      ansible.builtin.authorized_key:
+        user: root
+        key: "{{ ceph_cephadm_pub_key.content | b64decode }}"
+        state: present
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
 
     # ----- Orchestrator hosts: idempotent host add (pre-check avoids 'already exists' failures) -----
     - name: Ceph - list hosts already known to the cephadm orchestrator
@@ -213,13 +213,13 @@
 
     - name: Ceph - deploy OSDs on explicitly listed devices (no auto-zap, no all-available-devices)
       ansible.builtin.command: >-
-        ceph orch daemon add osd {{ item.0.key }}:data_devices={{ item.0.value | map('prefix', '/dev/') | join(',') }}
+        ceph orch daemon add osd {{ item.0.key }}:{{ item.1 }}
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
       register: ceph_osd_apply_result
-      loop: "{{ ceph_osd_devices | dict2items }}"
+      loop: "{{ ceph_osd_devices | dict2items | subelements('value') }}"
       loop_control:
-        label: "{{ item.0.key }}"
+        label: "{{ item.0.key }}/{{ item.1 }}"
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - item.0.value | length > 0
@@ -339,6 +339,22 @@
       changed_when: false
       when: ceph_dashboard_enabled | bool
 
+    - name: Ceph - probe whether dashboard admin user already exists
+      ansible.builtin.command: ceph dashboard ac-user-show admin
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_dashboard_admin_check
+      changed_when: false
+      failed_when: false  # probe: rc != 0 means user absent; default failure behavior OK otherwise
+      when: ceph_dashboard_enabled | bool
+
+    - name: Ceph - report existing dashboard admin (kept unchanged)
+      ansible.builtin.debug:
+        msg: "Dashboard admin 'admin' already exists; not recreating or resetting password."
+      when:
+        - ceph_dashboard_enabled | bool
+        - (ceph_dashboard_admin_check.rc | default(1)) == 0
+
     - name: Ceph - create dashboard admin user from password file (no argv secret)
       ansible.builtin.command: >-
         ceph dashboard ac-user-create admin -i /tmp/.ceph-dashboard-admin-pw administrator
@@ -346,7 +362,9 @@
       run_once: true
       changed_when: false
       no_log: true
-      when: ceph_dashboard_enabled | bool
+      when:
+        - ceph_dashboard_enabled | bool
+        - (ceph_dashboard_admin_check.rc | default(1)) != 0
 
     - name: Ceph - remove dashboard password temp file
       ansible.builtin.file:

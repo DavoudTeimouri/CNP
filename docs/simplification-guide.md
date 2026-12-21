@@ -45,7 +45,7 @@ Notes:
 
 ```bash
 python3 ops/ansible/vars-failure-policy-check.py
-# OK: 135 vars split once; N annotated failure suppressions (1–20)
+# OK: 135 vars split once; N annotated failure suppressions (1–21)
 ```
 
 ### Migration
