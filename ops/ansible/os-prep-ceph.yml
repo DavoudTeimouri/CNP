@@ -43,16 +43,25 @@
           or set ceph_repo_base to an internal Squid mirror.
       when: ansible_os_family == 'Debian'
 
+    - name: Ceph - assert container engine is prepped (cephadm needs docker or podman)
+      ansible.builtin.assert:
+        that:
+          - (container_runtime | default('')) in ['docker', 'podman']
+        fail_msg: >-
+          container_runtime must be docker or podman (set with -e). Run
+          os-prep-container-runtime.yml before os-prep-ceph.yml so cephadm has
+          an engine to pull Ceph images with.
+
     - name: Ceph - verify Ceph repository URL is reachable before configuring it
       ansible.builtin.uri:
-        url: "{{ ceph_repo_base }}/debian-{{ ceph_release }}/dists/{{ ansible_distribution_release }}/Release"
+        url: "{{ ceph_repo_base }}/debian-squid/dists/{{ ansible_distribution_release }}/Release"
         method: HEAD
         status_code: 200
       when: ansible_os_family == 'Debian'
 
     - name: Ceph - verify Ceph repository URL is reachable (RedHat family)
       ansible.builtin.uri:
-        url: "{{ ceph_repo_base }}/rpm-{{ ceph_release }}/el{{ ansible_distribution_major_version }}/repodata/repomd.xml"
+        url: "{{ ceph_repo_base }}/rpm-squid/el{{ ansible_distribution_major_version }}/{{ ansible_architecture }}/repodata/repomd.xml"
         method: HEAD
         status_code: 200
       when: ansible_os_family == 'RedHat'
@@ -66,7 +75,7 @@
 
     - name: Ceph (Debian) - add ceph repository
       ansible.builtin.apt_repository:
-        repo: "deb [signed-by=/usr/share/keyrings/ceph-archive-keyring.gpg] {{ ceph_repo_base }}/debian-{{ ceph_release }} {{ ansible_distribution_release }} main"
+        repo: "deb [signed-by=/usr/share/keyrings/ceph-archive-keyring.gpg] {{ ceph_repo_base }}/debian-squid {{ ansible_distribution_release }} main"
         filename: ceph
         state: present
       when: ansible_os_family == 'Debian'
@@ -75,7 +84,7 @@
       ansible.builtin.yum_repository:
         name: ceph
         description: Ceph Squid $basearch
-        baseurl: "{{ ceph_repo_base }}/rpm-{{ ceph_release }}/el{{ ansible_distribution_major_version }}/$basearch"
+        baseurl: "{{ ceph_repo_base }}/rpm-squid/el{{ ansible_distribution_major_version }}/$basearch"
         gpgkey: "{{ ceph_repo_key_url }}"
         gpgcheck: yes
         enabled: yes
@@ -84,7 +93,7 @@
 
     - name: Ceph - install cephadm and ceph-common
       ansible.builtin.package:
-        name: "{{ (['cephadm', 'ceph-common'] + (['container-selinux'] if ansible_os_family == 'RedHat' else [])) }}"
+        name: "{{ (['cephadm', 'ceph-common', 'lvm2'] + (['container-selinux'] if ansible_os_family == 'RedHat' else [])) }}"
         state: present
       register: ceph_pkg_result
       changed_when: ceph_pkg_result.changed | default(false)

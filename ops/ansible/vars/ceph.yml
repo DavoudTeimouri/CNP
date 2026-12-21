@@ -31,3 +31,15 @@ ceph_dashboard_password: ""
 # ceph_osd_zap=true is required before any device is wiped/added.
 ceph_osd_devices: {}
 ceph_osd_zap: false
+
+# Public/cluster subnets — rendered as commented hints in the ceph.conf
+# candidate (deploy-ceph.yml). Set for your subnet and uncomment the hints
+# before the first overwrite.
+ceph_public_network: "10.0.2.0/24"
+ceph_cluster_network: "10.0.3.0/24"
+
+# Raw Docker path (Step 3a) inputs — set via -e or inventory/group vars;
+# the cephadm path pulls its own image via --registry-url quay.io.
+ceph_mon_ips: ""
+ceph_mon_names: ""
+ceph_image: "ceph/ceph:v19"

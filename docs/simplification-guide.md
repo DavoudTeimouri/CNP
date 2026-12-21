@@ -27,12 +27,13 @@ One file, `ops/ansible/vars/main.yml` (237 lines, 115 keys), loaded by every pla
 
 | File | Keys | Loaded by |
 |------|------|-----------|
-| `ops/ansible/vars/common.yml` | 22 | All plays (baseline: chrony, services, SELinux/swap, base packages, updates, role maps, overwrite policy) |
+| `ops/ansible/vars/common.yml` | 23 | All plays (baseline: chrony, services, SELinux/swap, base packages, updates, role maps, overwrite policy, firewall port assert) |
 | `ops/ansible/vars/runtime.yml` | 22 | `os-prep-container-runtime.yml` (+ wrapper import chain) |
 | `ops/ansible/vars/artifact.yml` | 15 | `deploy-artifact-repository.yml`, `os-prep-artifact-repository.yml` |
 | `ops/ansible/vars/harbor.yml` | 30 | Deploy play (Harbor selected; all manager files load together — see note) |
 | `ops/ansible/vars/nexus.yml` | 10 | Deploy play |
 | `ops/ansible/vars/load-balancer.yml` | 18 | Step 2 HAProxy + Keepalived (VIPs, VRRP source/interface, stats, packages) |
+| `ops/ansible/vars/ceph.yml` | 17 | Step 3 Ceph (MON/OSD groups, devices, networks, image, dashboard) |
 | `ops/ansible/vars/squid.yml` | — | **Deleted** (see §3) |
 
 Notes:
@@ -40,11 +41,11 @@ Notes:
 - Deploy loads `common + artifact + harbor + nexus` together because the manager choice is resolved at runtime (prompt or `-e artifact_manager=`). Variable *values* are identical to before; only the file they live in changed. Example: `harbor_version` moved `main.yml → harbor.yml`; override unchanged: `-e harbor_version=2.13.2`.
 - The duplicated play-level `vars:` block in `os-prep-common.yml` (same defaults repeated inline) was deleted. Single source of truth is now the `vars/` files.
 - `squid_service_name` was used with a `| default('squid')` guard but defined nowhere; now explicit (then deleted with Squid in §3).
-- Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (117 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
+- Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (135 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
 
 ```bash
 python3 ops/ansible/vars-failure-policy-check.py
-# OK: 117 vars split once; 17 annotated failure suppressions
+# OK: 135 vars split once; N annotated failure suppressions (1–20)
 ```
 
 ### Migration

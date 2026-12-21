@@ -20,7 +20,7 @@ Ceph Squid (v19) run as raw Docker containers — `ceph-mon`, `ceph-mgr`, `ceph-
 
 - Raw Docker containers only — no cephadm, no orchestrator, no `ceph orch host add`.
 - MON and OSD groups are disjoint; a host runs either MON containers or OSD containers, never both.
-- No cephadm packages on targets; Docker is prepared by `os-prep-container-runtime.yml` (infrastructure, not a role).
+- `os-prep-ceph.yml` installs `cephadm` + `ceph-common` on all Ceph targets; the raw Docker path installs them but never invokes cephadm orchestration — containers are started with plain `docker run`. Docker itself is prepared by `os-prep-container-runtime.yml` (infrastructure, not a role).
 
 ## Requirements
 
@@ -71,7 +71,9 @@ Set per host with `-e` or in inventory/group vars:
 | `ceph_cluster_network` | `10.0.3.0/24` | Cluster subnet (optional) |
 | `ceph_osd_devices` | `{osd-01:[sdb,sdc],osd-02:[sdb]}` | Explicit OSD devices per host, bare names (joined with `/dev/`) |
 | `ceph_image` | `ceph/ceph:v19` | Container image |
-| `os_prep_config_overwrite` | `prompt` | `yes`/`no`/`prompt` before overwriting `/etc/ceph/ceph.conf` |
+| `os_prep_config_overwrite` | `prompt` | `yes`/`no`/`prompt`; validated by common prep only — the raw Docker path renders `ceph.conf` manually, so the flag is a no-op here |
+
+Defaults for `ceph_mon_ips`, `ceph_mon_names`, `ceph_public_network`, `ceph_cluster_network` and `ceph_image` are defined in `ops/ansible/vars/ceph.yml`; override with `-e` or in inventory/group vars. `ceph_mon_names`/`ceph_mon_ips` drive the manual `mon_initial_members` / `mon_host` lines below.
 
 CRUSH defaults: `osd_pool_default_size = 3`, `osd_pool_default_min_size = 2` — set in rendered `ceph.conf`, never changed at runtime by this guide. Telemetry off; dashboard not started (raw Docker `ceph/ceph` does not run the dashboard module unless you explicitly enable it).
 
@@ -86,10 +88,10 @@ ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' \
   ops/ansible/os-prep-container-runtime.yml \
   -e container_runtime=docker
 ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' \
-  ops/ansible/os-prep-ceph.yml   # Ceph repo + ceph CLI (ceph-common) + role sysctl; imports common itself
+  ops/ansible/os-prep-ceph.yml -e container_runtime=docker   # Ceph repo + cephadm + ceph-common + role sysctl; imports common itself
 ```
 
-The three playbooks are separate and non-duplicating: `os-prep-ceph.yml` never imports `os-prep-container-runtime.yml` and vice versa. `os-prep-ceph.yml` adds the Ceph repo/keyring and `ceph-common` (`ceph` CLI/keyring tooling) on top of the runtime; raw Docker daemons are still started by you, not by cephadm.
+The three playbooks are separate and non-duplicating: `os-prep-ceph.yml` never imports `os-prep-container-runtime.yml` and vice versa. `os-prep-ceph.yml` adds the Ceph repo/keyring and installs `cephadm` + `ceph-common` (`ceph` CLI/orchestration tooling) on top of the runtime; the raw Docker path never invokes cephadm — containers are started by you, not by cephadm.
 
 Verify runtime on every target:
 
@@ -98,7 +100,7 @@ ansible -i inventory.yml -l 'ceph_mon:ceph_osd' all -a 'docker --version'
 ansible -i inventory.yml -l 'ceph_mon:ceph_osd' all -a 'docker info | head -5'
 ```
 
-No `cephadm` orchestration here — raw Docker daemons are started by you. `os-prep-ceph.yml` is still run (Ceph repo + `ceph` CLI/keyring tooling) but it never imports `os-prep-container-runtime.yml`, and the runtime playbook never imports `os-prep-ceph.yml`: no duplication, no hidden coupling.
+No `cephadm` orchestration here — raw Docker daemons are started by you. `os-prep-ceph.yml` is still run (it installs `cephadm` + `ceph-common`; the packages sit unused by the raw path) and it never imports `os-prep-container-runtime.yml`; the runtime playbook never imports `os-prep-ceph.yml` either: no duplication, no hidden coupling.
 
 ## Deploy — raw Docker containers
 
@@ -123,7 +125,7 @@ osd_pool_default_size = 3
 osd_pool_default_min_size = 2
 ```
 
-Overwrite-gated: prompt before replacing an existing `/etc/ceph/ceph.conf` (`os_prep_config_overwrite=yes` skips the prompt).
+Back up any existing `/etc/ceph/ceph.conf` before rendering it manually — the raw Docker path has no automated overwrite gate (`os_prep_config_overwrite` is a no-op here).
 
 3. Bootstrap MON quorum on mon-01 (first MON only); join mon-02 and mon-03 the same way:
 

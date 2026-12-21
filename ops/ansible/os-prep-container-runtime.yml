@@ -55,6 +55,12 @@
       register: container_runtime_sysctl_result
       changed_when: (container_runtime_sysctl_result.changed | default(false))
 
+    - name: Container runtime - probe vm.max_map_count (sysctl -n)
+      ansible.builtin.command: sysctl -n vm.max_map_count
+      register: vm_max_map_count_probe
+      changed_when: false
+      failed_when: false  # probe: unreadable/missing key treated as unset; set below only applies the floor
+
     - name: Container runtime - ensure vm.max_map_count floor (only-if-low, never lowers)
       ansible.posix.sysctl:
         name: vm.max_map_count
@@ -62,7 +68,7 @@
         sysctl_set: yes
         state: present
         reload: yes
-      when: ansible_facts.sysctl is defined and (ansible_facts.sysctl['vm.max_map_count'] | default(0) | int) < 262144
+      when: (vm_max_map_count_probe.stdout | default(0) | int) < 262144
 
     # ----- Block: Runtime packages + Compose check -----
     # Description: install Docker/Podman packages for this OS family (container_runtime_packages),
@@ -191,15 +197,16 @@
         - container_runtime_effective == 'docker'
         - container_http_proxy | length > 0 or container_https_proxy | length > 0
 
-    - name: Docker - render proxy drop-in
-      ansible.builtin.lineinfile:
-        path: /etc/systemd/system/docker.service.d/http-proxy.conf
-        regexp: '^{{ item.key }}='
-        line: "{{ item.key }}={{ item.value }}"
-        create: yes
+    - name: Docker - render proxy drop-in (systemd [Service] drop-in)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/docker.service.d/http-proxy.conf
+        content: |
+          [Service]
+          Environment="HTTP_PROXY={{ container_http_proxy }}" "HTTPS_PROXY={{ container_https_proxy }}" "NO_PROXY={{ container_no_proxy }}"
+        owner: root
+        group: root
         mode: "0644"
-      loop:
-        - { key: "Environment", value: "\"HTTP_PROXY={{ container_http_proxy }}\" \"HTTPS_PROXY={{ container_https_proxy }}\" \"NO_PROXY={{ container_no_proxy }}\"" }
+        backup: yes
       when:
         - container_runtime_effective == 'docker'
         - container_http_proxy | length > 0 or container_https_proxy | length > 0

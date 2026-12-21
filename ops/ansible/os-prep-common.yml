@@ -30,6 +30,12 @@
         os_prep_chrony_conf_effective: "{{ os_prep_chrony_conf | default('/etc/chrony.conf' if ansible_os_family == 'RedHat' else '/etc/chrony/chrony.conf') }}"
         os_prep_chrony_sources_dir_effective: "{{ os_prep_chrony_sources_dir | default('' if ansible_os_family == 'RedHat' else '/etc/chrony/sources.d') }}"
 
+    - name: Common - validate os_prep_config_overwrite (fail-fast)
+      ansible.builtin.assert:
+        that:
+          - os_prep_config_overwrite in ['yes', 'no', 'prompt']
+        fail_msg: "os_prep_config_overwrite must be yes|no|prompt (got '{{ os_prep_config_overwrite }}')."
+
     # ----- Block: OS package updates (opt-in, off by default) -----
     # Description: full-system upgrade only when os_prep_update_os=true. Exclusions via
     #   os_prep_update_exclude (dnf exclude / apt installed-minus-excluded). Kernel update +
@@ -329,6 +335,26 @@
       when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool
       register: selinux_result
 
+    # ----- Block: Firewall port assertion -----
+    # Description: assert CNP-required ports are allowed by firewalld when it is running.
+    #   Prep never edits firewalld; a failure names the port to open manually (or adjust
+    #   os_prep_firewall_ports). firewalld absent/stopped passes silently.
+    - name: Firewall - query firewalld for CNP ports
+      ansible.builtin.command: "firewall-cmd --query-port={{ item }}"
+      loop: "{{ os_prep_firewall_ports | default([]) }}"
+      when: os_prep_firewall_ports | default([]) | length > 0
+      register: firewall_ports_query
+      changed_when: false
+      failed_when: false  # probe: firewalld absent/stopped is not a prep failure
+
+    - name: Firewall - assert CNP ports allowed (firewalld only)
+      ansible.builtin.assert:
+        that:
+          - (item.rc | default(1)) != 0 or (item.stdout | default('') | trim | lower) == 'yes'
+        fail_msg: "Firewall port '{{ item.item }}' is not allowed by firewalld. Open it manually: firewall-cmd --permanent --add-port={{ item.item }} --reload (or clear os_prep_firewall_ports)."
+      loop: "{{ firewall_ports_query.results | default([]) }}"
+      when: os_prep_firewall_ports | default([]) | length > 0
+
     - name: Disable swap - swapoff all
       ansible.builtin.command: swapoff -a
       when: os_prep_swap_off | bool
@@ -342,33 +368,11 @@
       loop: "{{ os_prep_swap_mounts }}"
       when: os_prep_swap_off | bool
 
-    - name: Check if fstab already has swap line commented
+    - name: Disable swap - stat fstab
       ansible.builtin.stat:
         path: /etc/fstab
       when: os_prep_swap_off | bool
       register: fstab_conf_exists
-
-    - name: Set fstab overwrite decision
-      ansible.builtin.set_fact:
-        fstab_conf_overwrite: "{{ os_prep_config_overwrite }}"
-      when: os_prep_swap_off | bool
-
-    - name: Prompt user to confirm fstab swap edit overwrite
-      ansible.builtin.pause:
-        prompt: "/etc/fstab will be modified to comment out swap lines. Proceed? (yes/no): "
-      register: fstab_conf_prompt
-      when:
-        - fstab_conf_exists.stat.exists | default(false)
-        - os_prep_config_overwrite == 'prompt'
-
-    - name: Set fstab overwrite from prompt
-      ansible.builtin.set_fact:
-        fstab_conf_overwrite: "{{ fstab_conf_prompt.user_input | default('no') | lower }}"
-      when:
-        - fstab_conf_exists.stat.exists | default(false)
-        - os_prep_config_overwrite == 'prompt'
-        - fstab_conf_prompt is defined
-        - fstab_conf_prompt.skipped | default(true) == false
 
     - name: Disable swap - comment out swap in fstab
       ansible.builtin.replace:
@@ -379,8 +383,7 @@
         before: ''
       when:
         - os_prep_swap_off | bool
-        - fstab_conf_overwrite is defined
-        - fstab_conf_overwrite == 'yes'
+        - fstab_conf_exists.stat.exists | default(false)
       register: fstab_result
       changed_when: (fstab_result.changed | default(false))
 

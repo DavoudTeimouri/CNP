@@ -41,6 +41,11 @@ os_prep_swap_mounts:
   - /swap
   - /swapfile
 
+# Firewall - host ports CNP needs allowed (asserted only when firewalld is running; prep never edits it).
+# Remove an entry only if that port is unneeded on this host; empty list skips the assertion.
+os_prep_firewall_ports:
+  - 22/tcp
+
 # -- Block: Base packages --
 # Description: role-agnostic packages every host gets (targets reuse this list).
 # Base packages per family (names differ; keep lists minimal to avoid install
