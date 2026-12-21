@@ -70,14 +70,17 @@ HAProxy + Keepalived on at least two servers, with two VRRP VIPs for active/acti
 
 ### Step 3: Ceph (separate MON and OSD nodes)
 
-Ceph Squid (v19) with cephadm on separated MON/OSD hosts: odd-count MON quorum (>= 3), OSD hosts consume explicitly listed devices only (never auto-zap), CRUSH replicated size 3 / min_size 2, telemetry off, dashboard off by default.
+Ceph Squid (v19) on separated MON and OSD hosts: odd-count MON quorum (>= 3), OSD hosts consume explicitly listed/mapped devices only (JBOD, no RAID, no co-location), CRUSH replicated size 3 / min_size 2, telemetry off, dashboard off by default. Two container deployment options:
 
-- **Runs:** `ops/ansible/os-prep-ceph.yml`, then `ops/ansible/deploy-ceph.yml` from the Operation Server (`-l 'ceph_mon:ceph_osd'`).
-- **Requires:** 3+ MON hosts (odd), 2+ OSD hosts, disjoint groups, IP-valued `ansible_host`, root SSH on targets (cephadm bootstraps with root). No container runtime on targets — cephadm manages containers itself.
-- **Deploys:** cephadm bootstrap once on the first MON, remaining MONs via orchestrator, OSDs only on explicitly listed devices (`ceph_osd_zap=true` required before any wipe), replicated CRUSH size 3 / min_size 2. Idempotent; overwrite prompts for `/etc/ceph/ceph.conf`; no secrets in output or history.
-- **Devices:** `ceph_osd_devices: { osd-01: [sdb, sdc] }` — empty means no OSD changes.
+- **cephadm (repo playbooks):** `os-prep-container-runtime.yml -e container_runtime=docker|podman` prepares the host container engine cephadm pulls images with, then `os-prep-ceph.yml` (imports common first: common → container-runtime → ceph; adds Ceph repo → cephadm + ceph-common → role sysctl → binary verify), then `deploy-ceph.yml` bootstraps cephadm and orchestrates MON/OSD containers itself — cephadm manages the Ceph containers, it does not install Docker/Podman. (`-l 'ceph_mon:ceph_osd'`)
+- **raw Docker:** `os-prep-container-runtime.yml -e container_runtime=docker` prepares targets (after common baseline; order common → container-runtime → ceph), then you run raw `ceph-mon`/`ceph-mgr`/`ceph-osd` containers with explicit `--device` mapping and orchestrate them yourself (`deploy-ceph.yml` is cephadm-only).
 
-→ [Step 3 guide](docs/step-3-ceph.md) — architecture, inventory, inputs, deploy/verify, OSD device procedure, best practices.
+- **Requires:** 3+ MON hosts (odd), 2+ OSD hosts, disjoint groups, IP-valued `ansible_host`, root SSH on targets (cephadm bootstraps with root). Disjoint inventory groups `ceph_mon`/`ceph_osd` enforced by both playbooks.
+- **Devices:** `ceph_osd_devices: { osd-01: [sdb, sdc] }` — empty means no OSD changes; `ceph_osd_zap=true` required before any device is wiped/added (cephadm path).
+- **Deploys (cephadm):** cephadm bootstrap once on the first MON, remaining MONs via orchestrator, OSDs only on explicitly listed devices, replicated CRUSH size 3 / min_size 2. Idempotent; overwrite prompts for `/etc/ceph/ceph.conf`; no secrets in output or history.
+
+→ [Step 3b: cephadm guide](docs/step-3b-ceph-cephadm.md) — inventory, prep/deploy/verify commands, OSD device procedure, best practices (this repo's automated path).
+→ [Step 3a: raw Docker guide](docs/step-3a-ceph-docker.md) — raw `docker run` containers, explicit device mapping, MON quorum 3, JBOD no RAID, no co-location.
 
 ### Later steps
 
@@ -99,7 +102,7 @@ All commands run **from the Operation Server** (`/workspace/ansible`) as root or
 | `ops/ansible/deploy-artifact-repository.yml` | Step 1 deploy on prepared target (`-l <host>`; prompts manager+version) | `ansible-playbook -i inventory.yml -l <artifact-host> ops/ansible/deploy-artifact-repository.yml -e artifact_manager=harbor\|nexus\|skip` |
 | `ops/ansible/os-prep-external-load-balancer.yml` | Step 2 LB hosts (common → HAProxy/Keepalived packages + sysctl) | `ansible-playbook -i inventory.yml -l external_load_balancer ops/ansible/os-prep-external-load-balancer.yml` |
 | `ops/ansible/deploy-external-load-balancer.yml` | Step 2 HAProxy + two VRRP VIPs (`-l external_load_balancer`; VIPs required) | `ansible-playbook -i inventory.yml -l external_load_balancer ops/ansible/deploy-external-load-balancer.yml -e lb_vip_1=192.0.2.10 -e lb_vip_2=192.0.2.11` |
-| `ops/ansible/os-prep-ceph.yml` | Step 3 Ceph targets (common → Ceph repo + cephadm + ceph-common + role sysctl) | `ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/os-prep-ceph.yml` |
+| `ops/ansible/os-prep-ceph.yml` | Step 3 Ceph targets (common → Ceph repo + cephadm + ceph-common + role sysctl; run after `os-prep-container-runtime.yml`, order common → runtime → ceph) | `ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/os-prep-ceph.yml` |
 | `ops/ansible/deploy-ceph.yml` | Step 3 Ceph deploy: cephadm bootstrap + MON/OSD orchestration (`-l 'ceph_mon:ceph_osd'`; devices via -e) | `ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/deploy-ceph.yml -e ceph_osd_devices='{osd-01:[sdb,sdc]}' -e ceph_osd_zap=true` |
 
 Shared building blocks (not run directly on targets): `ops/ansible/new-host-setup.yml` (include via `os_prep_new_host_setup`). `os-prep-common.yml` runs directly only on the Operation Server (Step 0); on targets it is imported by wrappers.
@@ -113,7 +116,7 @@ Every host is prepared in the same dependency order — pick by **host type**, n
 | **Operation Server** (Step 0, control node) | 1. `ops/bootstrap-op-server.sh` (as root, on the VM itself) → 2. `ops/ansible/os-prep-common.yml -l op-server` (common prep only) | **No** — by design. Bootstrap installs no Docker/Podman. |
 | **Artifact-repository target** (Step 1) | 1. `ops/ansible/os-prep-artifact-repository.yml -l <host>` (= common → runtime → role, one command) → 2. `ops/ansible/deploy-artifact-repository.yml -l <host>` (Harbor/Nexus/skip) | **Yes** — step 1 imports `os-prep-container-runtime.yml`, which installs Docker/Podman packages + Compose and renders daemon/registries config. |
 | **External load balancer** (Step 2) | 1. `ops/ansible/os-prep-external-load-balancer.yml -l external_load_balancer` (= common → HAProxy/Keepalived + role sysctl) → 2. `ops/ansible/deploy-external-load-balancer.yml -l external_load_balancer` | **No** — HAProxy/Keepalived are OS services. |
-| **Ceph target** (Step 3) | 1. `ops/ansible/os-prep-ceph.yml -l 'ceph_mon:ceph_osd'` (= common → Ceph repo + cephadm + role sysctl) → 2. `ops/ansible/deploy-ceph.yml -l 'ceph_mon:ceph_osd'` | **No** — cephadm manages containers itself. |
+|| **Ceph target** (Step 3) | 1. `ops/ansible/os-prep-container-runtime.yml -l 'ceph_mon:ceph_osd' -e container_runtime=docker\|podman` (container engine cephadm/raw Docker daemons use) → 2. `ops/ansible/os-prep-ceph.yml -l 'ceph_mon:ceph_osd'` (= common → Ceph repo + cephadm + role sysctl) → 3. deploy (`deploy-ceph.yml` cephadm, or raw `docker run` per the raw Docker guide) | **Yes** — Docker or Podman per `container_runtime`; cephadm manages the Ceph containers on top. |
 | **Any other container host** (future roles) | 1. `ops/ansible/os-prep-common.yml -l <host>` (common baseline) → 2. `ops/ansible/os-prep-container-runtime.yml -l <host> -e container_runtime=docker\|podman` (**installs** runtime) → 3. role wrapper / deploy playbook for that role | **Yes** — runtime is installed by the runtime playbook. |
 
 Rule: **if a role needs containers, its wrapper must import `os-prep-container-runtime.yml` before the role's deploy playbook runs** (common → runtime → role → deploy). Deploy playbooks never install Docker/Podman ad hoc — they only check `docker/podman --version` (prep command in `docs/container-runtime.md` / examples). For a proxy-only host (e.g. Squid via OS packages), no runtime is needed — but this repo does not automate that; see Step 1 note.
@@ -142,8 +145,8 @@ ansible -i inventory.yml '<host>' -m setup -a 'filter=ansible_os_family'
 | `operation_server` | Operation Server (control node, Step 0) | `ops/ansible/os-prep-common.yml` (common only) | *(none — common prep)* | `/workspace/ansible/` (guide + playbooks only) |
 | `artifact_repository` | Artifact Repository Manager target (Step 1) | `ops/ansible/os-prep-artifact-repository.yml`, then `deploy-artifact-repository.yml` | `artifact-repository` | `/workspace/projects/<manager>/` |
 | `external_load_balancer` | HAProxy + Keepalived pair (Step 2) | `ops/ansible/os-prep-external-load-balancer.yml`, then `deploy-external-load-balancer.yml` | `external-load-balancer` | `/etc/haproxy/`, `/etc/keepalived/` |
-| `ceph_mon` | Ceph MON (cephadm bootstrap + mons) | `os-prep-ceph.yml`, then `deploy-ceph.yml` | `ceph` | `/etc/ceph/` |
-| `ceph_osd` | Ceph OSD (BlueStore disks, explicit devices) | `os-prep-ceph.yml`, then `deploy-ceph.yml` | `ceph` | Listed OSD devices (per `ceph_osd_devices`) |
+| `ceph_mon` | Ceph MON (cephadm bootstrap + mons) | `os-prep-container-runtime.yml`, then `os-prep-ceph.yml`, then `deploy-ceph.yml` | `ceph` | `/etc/ceph/` |
+| `ceph_osd` | Ceph OSD (BlueStore disks, explicit devices) | `os-prep-container-runtime.yml`, then `os-prep-ceph.yml`, then `deploy-ceph.yml` | `ceph` | Listed OSD devices (per `ceph_osd_devices`) |
 
 Roles are not arbitrary labels. A role is defined by three aligned artifacts — all must agree:
 
