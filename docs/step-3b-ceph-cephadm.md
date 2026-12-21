@@ -20,7 +20,7 @@ Ceph Squid (v19) deployed with cephadm on separated MON and OSD hosts: odd-count
 
 - **cephadm bootstrap** runs once on the first MON host (`mon-01`). It generates `/etc/ceph/ceph.conf` + `cephadm.conf` and starts MON/mgr containers.
 - Remaining MONs join via `ceph orch host add ... --labels mon` + `ceph orch apply mon`.
-- OSD hosts join via `ceph orch host add ... --labels osd`; BlueStore OSDs are created only on explicitly listed devices (`ceph orch daemon add osd <host>:sdb` — one invocation per device).
+- OSD hosts join via `ceph orch host add ... --labels osd`; BlueStore OSDs are created only on explicitly listed devices (`ceph orch daemon add osd <host>:/dev/sdb` — one invocation per device).
 - No co-location: MON and OSD groups are disjoint; a host is never in both.
 - Container runtime (Docker|Podman via `os-prep-container-runtime.yml`) is prepped on every Ceph host **before** `os-prep-ceph.yml` (order: common -> container-runtime -> ceph); cephadm then pulls and runs the Ceph containers itself.
 
@@ -142,10 +142,10 @@ The playbook:
 
 1. Asserts scope (only `ceph_mon`/`ceph_osd` hosts), group layout (MON >= 3, disjoint groups), IP-valued `ansible_host`, bare device names — before any change.
 2. Refuses to touch OSD devices unless `ceph_osd_zap=true` (explicit opt-in per run).
-3. Bootstraps cephadm once on the first MON (`cephadm bootstrap --mon-ip <IP> --registry-url quay.io --skip-dashboard`); skipped when `/etc/ceph/ceph.conf` already exists (idempotent).
+3. Bootstraps cephadm once on the first MON (`cephadm bootstrap --mon-ip <IP> --registry-url quay.io --skip-dashboard --allow-fqdn-hostname`); skipped when `/etc/ceph/ceph.conf` already exists (idempotent).
 4. Adds missing MON hosts to the orchestrator (`ceph orch host add ... --labels mon`) and applies MON placement across all MONs.
 5. Adds missing OSD hosts (`--labels osd`).
-6. OSD devices: zaps listed devices only when `ceph_osd_zap=true` (`ceph orch device zap <host> /dev/<dev> --force`), then `ceph orch daemon add osd <host>:<dev>` per device — never auto-zap, never `all-available-devices`. Hosts not in `ceph_osd_devices` get no OSD changes.
+6. OSD devices: zaps listed devices only when `ceph_osd_zap=true` (`ceph orch device zap <host> /dev/<dev> --force`), then `ceph orch daemon add osd <host>:/dev/<dev>` per device — never auto-zap, never `all-available-devices`. Before any zap, the playbook queries `ceph orch device ls` and **refuses to zap any listed device not reported `available`** (i.e. in-use or unknown). Hosts not in `ceph_osd_devices` get no OSD changes.
 7. CRUSH: sets `osd_pool_default_size=3` / `osd_pool_default_min_size=2`, creates replicated `rbd` pool with size 3 / min_size 2 when missing.
 8. Disables telemetry (`ceph telemetry off`). Dashboard stays off unless `ceph_dashboard_enabled=true` (password via `-e`/vault; `no_log` on credential tasks — no secrets in output or history).
 9. `/etc/ceph/ceph.conf`: untouched — cephadm bootstrap creates and owns it; this playbook never renders or overwrites it. Re-run safe.
@@ -189,8 +189,8 @@ Expected: HEALTH_OK (once OSDs are in), 3 mons in quorum, one OSD per listed dev
 1. Identify spare disks per OSD host: `lsblk` (no partitions, no filesystems, not in use).
 2. List them bare in `ceph_osd_devices`, e.g. `-e ceph_osd_devices='{osd-01:[nvme0n1],osd-02:[nvme0n1]}'`.
 3. Run deploy with `-e ceph_osd_zap=true` **only** after confirming the devices are dispensable — `ceph orch device zap <host> /dev/<dev> --force` wipes partition tables/data.
-4. `ceph_osd_zap=true` is required on every run with a non-empty `ceph_osd_devices` — the playbook's preflight refuses device changes otherwise (wipe or not). Zapping an already-empty device is a no-op, so keep `-e ceph_osd_zap=true` set for each such run; dropping it fails preflight before any change.
-5. To add a disk later: append it to `ceph_osd_devices`, keep `-e ceph_osd_zap=true` set (required for any run listing devices), re-run deploy scoped to the OSD group.
+4. `ceph_osd_zap=true` is required on every run with a non-empty `ceph_osd_devices` — the playbook's preflight refuses device changes otherwise (wipe or not).
+5. To add a disk later: append it to `ceph_osd_devices`, keep `-e ceph_osd_zap=true` **only if that device is blank/unused**, re-run deploy scoped to the OSD group. ⚠️ Any listed device not reported `available` by `ceph orch device ls` (e.g. one that already holds an OSD) now **fails the play before any zap** — remove such devices from `ceph_osd_devices` before re-running. Do NOT leave `ceph_osd_zap=true` set blindly on re-runs: the guard prevents data loss, but listing already-used devices will halt the run.
 6. Never remove a device from the list expecting data evacuation — that is a manual `ceph osd destroy` / `ceph orch osd rm` operation outside this playbook.
 
 ## Best practices
@@ -208,7 +208,7 @@ Expected: HEALTH_OK (once OSDs are in), 3 mons in quorum, one OSD per listed dev
 - `/etc/ceph/ceph.conf`, `/etc/ceph/cephadm.conf` — created and owned by cephadm bootstrap; this playbook never overwrites them. Re-runs are safe.
 - OSD data lives on the listed devices under `/var/lib/ceph/...` (managed by cephadm containers).
 - Revert ceph.conf: cephadm owns it — change via `ceph config set`/`ceph orch` or restore your own backup outside this playbook.
-- `ceph orch device zap` refuses devices in use by an active OSD — remove the OSD first (`ceph osd destroy`, `ceph orch osd rm`) outside this playbook.
+- `ceph orch device zap` in Squid has **no** active-OSD guard (the `osd_id_list` check is dead code in `zap_device`) — it wipes whatever you point it at. The playbook compensates: it refuses to zap any listed device not reported `available` by `ceph orch device ls` (fail-before-zap, no silent data loss). Remove an OSD first (`ceph orch osd rm`, `ceph osd purge`) outside this playbook, and drop its device from `ceph_osd_devices`.
 - Orchestrator commands run on the bootstrap host; if a host add fails with "already exists", the playbook's pre-check makes it a no-op.
 - This step creates no project data directory under `/workspace/projects` (Ceph is container-managed by cephadm); state lives on the Ceph hosts themselves.
 ```

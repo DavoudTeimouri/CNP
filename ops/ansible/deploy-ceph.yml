@@ -6,6 +6,8 @@
 #   size 3 / min_size 2, disable telemetry, dashboard off by default. Idempotent;
 #   no secrets in output or history. /etc/ceph/ceph.conf is owned by cephadm and
 #   is never overwritten by this playbook.
+#   SSH trust: after bootstrap this playbook distributes cephadm's cluster key
+#   (/etc/ceph/ceph.pub) to all Ceph hosts — NOT root's ~/.ssh/id_rsa.pub.
 # Usage (from Operation Server; always scope with -l):
 #   ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/deploy-ceph.yml
 #   ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/deploy-ceph.yml \
@@ -118,6 +120,7 @@
         --mon-ip {{ hostvars[ceph_bootstrap_host_effective].ansible_host }}
         --registry-url quay.io
         --skip-dashboard
+        --allow-fqdn-hostname
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
       register: ceph_bootstrap_result
@@ -198,6 +201,47 @@
         - (groups.get(ceph_osd_group, []) | length) > 0
 
     # ----- OSD devices: explicit list only, zap opt-in, never auto-zap -----
+    # Squid's built-in active-OSD guard in 'ceph orch device zap' is dead code
+    # (zap_device never populates its in-use check), so WE must refuse to zap
+    # any device not reported 'available' by 'ceph orch device ls'.
+    - name: Ceph - probe orchestrator device inventory (guard before zap)
+      ansible.builtin.command: ceph orch device ls --format json
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_device_ls_raw
+      changed_when: false
+      when:
+        - ceph_osd_zap | bool
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - compute set of devices reported available by orchestrator
+      ansible.builtin.set_fact:
+        ceph_available_devices: >-
+          {{ ceph_device_ls_raw.stdout | default('[]')
+             | from_json
+             | map(attribute='devices') | flatten
+             | selectattr('available', 'equalto', true)
+             | map(attribute='path') | list }}
+      when:
+        - ceph_osd_zap | bool
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - refuse to zap devices not reported available (in-use or unknown)
+      ansible.builtin.assert:
+        that:
+          - ("/dev/" + item.1) in (ceph_available_devices | default([]))
+        fail_msg: >-
+          Refusing to zap {{ item.0.key }}:/dev/{{ item.1 }} — not reported 'available' by
+          `ceph orch device ls` (in use by an OSD, or unknown to the orchestrator).
+          Wiping an in-use device destroys data. Unset ceph_osd_zap to skip,
+          or remove the device from ceph_osd_devices.
+      loop: "{{ ceph_osd_devices | dict2items | subelements('value') }}"
+      loop_control:
+        label: "{{ item.0.key }}/{{ item.1 }}"
+      when:
+        - ceph_osd_zap | bool
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
     - name: Ceph - zap explicitly listed OSD devices (only when ceph_osd_zap=true)
       ansible.builtin.command: >-
         ceph orch device zap {{ item.0.key }} /dev/{{ item.1 }} --force
@@ -213,7 +257,7 @@
 
     - name: Ceph - deploy OSDs on explicitly listed devices (no auto-zap, no all-available-devices)
       ansible.builtin.command: >-
-        ceph orch daemon add osd {{ item.0.key }}:{{ item.1 }}
+        ceph orch daemon add osd {{ item.0.key }}:/dev/{{ item.1 }}
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
       register: ceph_osd_apply_result
@@ -345,7 +389,7 @@
       run_once: true
       register: ceph_dashboard_admin_check
       changed_when: false
-      failed_when: false  # probe: rc != 0 means user absent; default failure behavior OK otherwise
+      failed_when: false  # probe: rc != 0 means user absent
       when: ceph_dashboard_enabled | bool
 
     - name: Ceph - report existing dashboard admin (kept unchanged)
@@ -360,7 +404,7 @@
         ceph dashboard ac-user-create admin -i /tmp/.ceph-dashboard-admin-pw administrator
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
-      changed_when: false
+      changed_when: true
       no_log: true
       when:
         - ceph_dashboard_enabled | bool
