@@ -31,3 +31,25 @@ all:
     #   hosts:
     #     worker-01:
     #       ansible_host: 10.0.0.20
+    # Step 3 example: Ceph with separated MON and OSD nodes.
+    #   MON group: odd count >= 3 (quorum). OSD group: >=2 hosts with dedicated disks.
+    #   Groups must be disjoint; ansible_host must be an IP. Scope runs with
+    #   -l 'ceph_mon:ceph_osd' (or a single host in one of those groups).
+    # ceph_mon:
+    #   vars:
+    #     ansible_user: root
+    #   hosts:
+    #     mon-01:
+    #       ansible_host: 10.0.2.31
+    #     mon-02:
+    #       ansible_host: 10.0.2.32
+    #     mon-03:
+    #       ansible_host: 10.0.2.33
+    # ceph_osd:
+    #   vars:
+    #     ansible_user: root
+    #   hosts:
+    #     osd-01:
+    #       ansible_host: 10.0.2.41
+    #     osd-02:
+    #       ansible_host: 10.0.2.42

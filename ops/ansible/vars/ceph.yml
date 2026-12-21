@@ -1,0 +1,33 @@
+---
+# Ceph cluster variables (Step 3).
+# Description: shared values for OSD/MON roles. MON cluster: odd count, >=3 (quorum).
+#   OSD devices are NEVER auto-zapped: empty ceph_osd_devices means "no OSD changes";
+#   ceph_osd_zap=true is required before any device is zapped/added.
+# Usage: loaded by os-prep-ceph.yml and deploy-ceph.yml.
+# Notes: cephadm pulls from quay.io by default. Internal mirror = ceph_repo_base.
+
+ceph_release: "19"
+ceph_repo_base: "https://download.ceph.com"
+ceph_repo_key_url: "https://download.ceph.com/keys/release.asc"
+
+# Inventory group names (keep in sync with inventory.yml).
+ceph_mon_group: ceph_mon
+ceph_osd_group: ceph_osd
+
+# MON quorum floor. 3 is the minimum for HA; enforce unless overridden for lab.
+ceph_mon_min: 3
+
+# Host that runs cephadm bootstrap (default: first host in ceph_mon group).
+ceph_bootstrap_host: ""
+
+# Dashboard is disabled by default (no credentials in playbooks/history).
+# To enable: ceph_dashboard_enabled=true and ceph_dashboard_password set via -e/vault.
+ceph_dashboard_enabled: false
+ceph_dashboard_user: admin
+ceph_dashboard_password: ""
+
+# OSD devices per host — MUST be listed explicitly, e.g.
+#   ceph_osd_devices: { osd-01: [sdb, sdc], osd-02: [sdb] }
+# ceph_osd_zap=true is required before any device is wiped/added.
+ceph_osd_devices: {}
+ceph_osd_zap: false

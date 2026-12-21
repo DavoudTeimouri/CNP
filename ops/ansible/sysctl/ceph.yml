@@ -1,0 +1,12 @@
+# Ceph role sysctl (MON + OSD nodes).
+# Description: performance basics for MON quorum and OSD I/O paths.
+# Usage: loaded only by os-prep-ceph.yml. Best practice: 3+ MONs, dedicated OSD
+#   disks (JBOD, no RAID0), noswap hosts. Keep changes minimal and evidence-based.
+ceph_sysctl:
+  # OSD BlueStore IO uring/AIO depth; default 65536 is too low for NVMe/fast SATA.
+  fs.aio-max-nr: 1048576
+  # MON/OSD socket buffers for MSGR2 traffic bursts.
+  net.core.rmem_max: 67108864
+  net.core.wmem_max: 67108864
+  net.core.rmem_default: 262144
+  net.core.wmem_default: 262144

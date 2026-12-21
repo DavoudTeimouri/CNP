@@ -1,0 +1,106 @@
+---
+# Ceph cluster role OS preparation (Step 3).
+# Description: common prep, then Ceph Squid (v19) repositories + cephadm + ceph-common,
+#   then role sysctl. Run on BOTH ceph_mon and ceph_osd groups before deploy-ceph.yml.
+# Usage (from Operation Server):
+#   ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/os-prep-ceph.yml
+# Notes: no services are started here; deploy-ceph.yml owns bootstrap. MON = odd count ≥3.
+
+- name: Common OS preparation (all roles)
+  ansible.builtin.import_playbook: os-prep-common.yml
+
+- name: Ceph role OS preparation
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - vars/common.yml
+    - vars/ceph.yml
+    - sysctl/ceph.yml
+  vars:
+    role_name: ceph
+
+  tasks:
+    - name: Ceph - assert host is in a Ceph group and groups satisfy layout rules
+      ansible.builtin.assert:
+        that:
+          - (ceph_mon_group in group_names) or (ceph_osd_group in group_names)
+          - ceph_mon_group in groups
+          - (groups[ceph_mon_group] | length) >= (ceph_mon_min | int)
+          - (groups[ceph_osd_group] | default([]) | length) >= 2
+          - (groups[ceph_mon_group] | intersect(groups[ceph_osd_group]) | length) == 0
+        fail_msg: >-
+          Invalid Ceph inventory. Need >={{ ceph_mon_min }} MONs in '{{ ceph_mon_group }}'
+          (odd count recommended), >=2 hosts in '{{ ceph_osd_group }}', disjoint groups.
+
+    - name: Ceph - fail fast on unknown Debian release (Ceph Squid targets bookworm/noble)
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution_release in ['bookworm', 'noble', 'jammy']
+        fail_msg: >-
+          Ceph Squid upstream apt repos cover bookworm/ubuntu jammy+noble only
+          (detected '{{ ansible_distribution_release }}'). Use a supported release,
+          or set ceph_repo_base to an internal Squid mirror.
+      when: ansible_os_family == 'Debian'
+
+    - name: Ceph - verify Ceph repository URL is reachable before configuring it
+      ansible.builtin.uri:
+        url: "{{ ceph_repo_base }}/debian-{{ ceph_release }}/dists/{{ ansible_distribution_release }}/Release"
+        method: HEAD
+        status_code: 200
+      when: ansible_os_family == 'Debian'
+
+    - name: Ceph - verify Ceph repository URL is reachable (RedHat family)
+      ansible.builtin.uri:
+        url: "{{ ceph_repo_base }}/rpm-{{ ceph_release }}/el{{ ansible_distribution_major_version }}/repodata/repomd.xml"
+        method: HEAD
+        status_code: 200
+      when: ansible_os_family == 'RedHat'
+
+    - name: Ceph (Debian) - install apt keyring
+      ansible.builtin.apt_key:
+        url: "{{ ceph_repo_key_url }}"
+        keyring: /usr/share/keyrings/ceph-archive-keyring.gpg
+        state: present
+      when: ansible_os_family == 'Debian'
+
+    - name: Ceph (Debian) - add ceph repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/usr/share/keyrings/ceph-archive-keyring.gpg] {{ ceph_repo_base }}/debian-{{ ceph_release }} {{ ansible_distribution_release }} main"
+        filename: ceph
+        state: present
+      when: ansible_os_family == 'Debian'
+
+    - name: Ceph (RedHat) - add ceph repository
+      ansible.builtin.yum_repository:
+        name: ceph
+        description: Ceph Squid $basearch
+        baseurl: "{{ ceph_repo_base }}/rpm-{{ ceph_release }}/el{{ ansible_distribution_major_version }}/$basearch"
+        gpgkey: "{{ ceph_repo_key_url }}"
+        gpgcheck: yes
+        enabled: yes
+        file: ceph
+      when: ansible_os_family == 'RedHat'
+
+    - name: Ceph - install cephadm and ceph-common
+      ansible.builtin.package:
+        name: "{{ (['cephadm', 'ceph-common'] + (['container-selinux'] if ansible_os_family == 'RedHat' else [])) }}"
+        state: present
+      register: ceph_pkg_result
+      changed_when: ceph_pkg_result.changed | default(false)
+
+    - name: Ceph - apply role sysctl
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        state: present
+        sysctl_set: yes
+        reload: yes
+      loop: "{{ ceph_sysctl | dict2items }}"
+
+    - name: Ceph - verify binaries
+      ansible.builtin.command: "{{ item }} --version"
+      loop:
+        - cephadm
+        - ceph
+      changed_when: false

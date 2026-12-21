@@ -74,9 +74,11 @@ os_prep_new_host_role: "{{ os_prep_role }}"
 role_name: "{{ os_prep_role }}"     # canonical name used by os-prep-common.yml role tasks
 os_prep_role_packages:
   artifact-repository: []  # container runtime comes from deploy playbook, not OS prep
+  ceph: []                 # cephadm + ceph-common installed by os-prep-ceph.yml role tasks
   # future roles added here as their wrappers land
 os_prep_role_services_enable:
   artifact-repository: []
+  ceph: []                 # no services started by prep; deploy-ceph.yml owns bootstrap + orch apply
 # Role sysctl lives in sysctl/<role>.yml, loaded by os-prep-<role>.yml (not here)
 
 # Mandatory logging / error handling configuration

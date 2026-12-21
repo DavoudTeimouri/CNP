@@ -1,0 +1,406 @@
+---
+# Ceph cluster deploy (Step 3) — cephadm, separated MON and OSD groups.
+# Description: bootstrap cephadm on the first MON host (once), add remaining MONs
+#   (odd count >= 3), add OSD hosts with explicit device lists (never auto-zap;
+#   ceph_osd_zap=true required before any device wipe), set CRUSH replicated
+#   size 3 / min_size 2, disable telemetry, dashboard off by default. Idempotent;
+#   no secrets in output or history.
+# Usage (from Operation Server; always scope with -l):
+#   ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/deploy-ceph.yml
+#   ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/deploy-ceph.yml \
+#     -e ceph_osd_devices='{osd-01:[sdb,sdc],osd-02:[sdb]}' -e ceph_osd_zap=true \
+#     -e os_prep_config_overwrite=yes
+# Notes: run os-prep-ceph.yml on every ceph_mon/ceph_osd host first. ansible_host
+#   must be an IP. cephadm pulls and runs containers itself — no Docker/Podman
+#   runtime prep on targets and no container_runtime vars here. cephadm bootstrap
+#   expects root SSH (ansible_user: root) on MON hosts.
+
+- name: Deploy Ceph cluster (cephadm, separate MON/OSD groups)
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars_files:
+    - vars/common.yml
+    - vars/ceph.yml
+  vars:
+    ceph_bootstrap_host_effective: "{{ ceph_bootstrap_host | default((groups.get(ceph_mon_group, []) | first), true) }}"
+    ceph_conf_path: /etc/ceph/ceph.conf
+    ceph_conf_candidate: /etc/ceph/.ceph.conf.cnp.tmp
+  tasks:
+    # ----- Preflight: scope, group layout, inputs (fail before any change) -----
+    - name: Ceph - assert play scope covers only Ceph hosts
+      ansible.builtin.assert:
+        that:
+          - (ansible_play_hosts | difference((groups.get(ceph_mon_group, []) + groups.get(ceph_osd_group, [])) | unique) | length) == 0
+        fail_msg: >-
+          Scope hosts must all be in '{{ ceph_mon_group }}' or '{{ ceph_osd_group }}'.
+          Run with -l 'ceph_mon:ceph_osd' (or a single host in one of those groups),
+          never an unscoped or operation_server-scoped run.
+
+    - name: Ceph - assert Ceph group layout rules
+      ansible.builtin.assert:
+        that:
+          - (groups.get(ceph_mon_group, []) | length) >= (ceph_mon_min | int)
+          - (groups.get(ceph_osd_group, []) | length) >= 0
+          - (groups.get(ceph_mon_group, []) | intersect(groups.get(ceph_osd_group, [])) | length) == 0
+          - ceph_bootstrap_host_effective in groups.get(ceph_mon_group, [])
+        fail_msg: >-
+          Invalid Ceph inventory: >={{ ceph_mon_min }} MONs in '{{ ceph_mon_group }}'
+          (odd count recommended), disjoint '{{ ceph_osd_group }}' group, and
+          ceph_bootstrap_host ('{{ ceph_bootstrap_host_effective }}') in the MON group.
+
+    - name: "Ceph - warn when MON count is even (best practice: odd >= 3)"
+      ansible.builtin.debug:
+        msg: "MON count {{ groups.get(ceph_mon_group, []) | length }} is even; Ceph best practice is an odd count >= 3 (quorum)."
+      when: ((groups.get(ceph_mon_group, []) | length) % 2) == 0
+
+    - name: Ceph - assert every play host has an IP-valued ansible_host
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].ansible_host is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$')
+          - (hostvars[item].ansible_host.split('.') | map('int') | select('ge', 0) | select('le', 255) | list | length) == 4
+        fail_msg: "ansible_host must be an IPv4 address for {{ item }} (got '{{ hostvars[item].ansible_host | default('<missing>') }}')."
+      loop: "{{ ansible_play_hosts }}"
+
+    - name: Ceph - assert OSD device names are simple device names (no /dev/ paths)
+      ansible.builtin.assert:
+        that:
+          - item is match('^[a-zA-Z0-9._-]+$')
+        fail_msg: >-
+          OSD device '{{ item }}' must be a bare device name (e.g. sdb), never a path (/dev/sdb)
+          or anything with slashes/spaces. ceph_osd_devices entries are joined with /dev/ prefix.
+      loop: "{{ ceph_osd_devices.values() | flatten }}"
+
+    - name: Ceph - refuse OSD device changes without explicit ceph_osd_zap=true
+      ansible.builtin.fail:
+        msg: >-
+          ceph_osd_devices is non-empty but ceph_osd_zap != true. Refusing to add/wipe OSD devices.
+          Set -e ceph_osd_zap=true only after confirming the listed devices are dispensable.
+      when:
+        - (ceph_osd_devices | length) > 0
+        - ceph_osd_zap | bool != true
+
+    - name: Ceph - assert all ceph_osd_devices hosts are in the OSD group
+      ansible.builtin.assert:
+        that:
+          - item.key in groups.get(ceph_osd_group, [])
+        fail_msg: "ceph_osd_devices host '{{ item.key }}' is not in inventory group '{{ ceph_osd_group }}'."
+      loop: "{{ ceph_osd_devices | dict2items }}"
+
+    - name: Ceph - assert overwrite mode
+      ansible.builtin.assert:
+        that:
+          - os_prep_config_overwrite in ['yes', 'no', 'prompt']
+        fail_msg: "os_prep_config_overwrite must be yes|no|prompt (got '{{ os_prep_config_overwrite }}')."
+
+    # ----- Bootstrap host prerequisites -----
+    - name: Ceph - verify cephadm installed on bootstrap host (run os-prep-ceph.yml first)
+      ansible.builtin.command: cephadm --version
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+
+    - name: Ceph - stat existing ceph.conf on bootstrap host
+      ansible.builtin.stat:
+        path: "{{ ceph_conf_path }}"
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_conf_stat
+
+    # ----- cephadm bootstrap (once; skipped when /etc/ceph/ceph.conf already exists) -----
+    - name: Ceph - cephadm bootstrap on first MON host
+      ansible.builtin.command: >-
+        cephadm bootstrap
+        --mon-ip {{ hostvars[ceph_bootstrap_host_effective].ansible_host }}
+        --registry-url quay.io
+        --skip-dashboard
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_bootstrap_result
+      changed_when: (ceph_bootstrap_result.rc | default(1)) == 0
+      when: not (ceph_conf_stat.stat.exists | default(false))
+
+    - name: Ceph - fetch cluster fsid
+      ansible.builtin.command: ceph fsid
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_fsid
+      changed_when: false
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    # ----- Orchestrator hosts: idempotent host add (pre-check avoids 'already exists' failures) -----
+    - name: Ceph - list hosts already known to the cephadm orchestrator
+      ansible.builtin.command: ceph orch host ls --format json
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_orch_hosts
+      changed_when: false
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - compute orchestrator hostnames
+      ansible.builtin.set_fact:
+        ceph_orch_hostnames: >-
+          {{ (ceph_orch_hosts.stdout | from_json | map(attribute='hostname') | list)
+             if (ceph_orch_hosts.stdout | length | default(0)) > 0 else [] }}
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: "Ceph - add missing MON hosts to orchestrator (label: mon)"
+      ansible.builtin.command: >-
+        ceph orch host add {{ item }} {{ hostvars[item].ansible_host }} --labels mon
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      loop: "{{ groups.get(ceph_mon_group, []) | difference([ceph_bootstrap_host_effective]) | difference(ceph_orch_hostnames | default([])) }}"
+      register: ceph_mon_add_result
+      loop_control:
+        label: "{{ item }}"
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - apply MON placement across all MON hosts
+      ansible.builtin.command: >-
+        ceph orch apply mon {{ groups.get(ceph_mon_group, []) | join(' ') }}
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: "Ceph - add missing OSD hosts to orchestrator (label: osd)"
+      ansible.builtin.command: >-
+        ceph orch host add {{ item }} {{ hostvars[item].ansible_host }} --labels osd
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      loop: "{{ groups.get(ceph_osd_group, []) | difference(ceph_orch_hostnames | default([])) }}"
+      register: ceph_osd_host_add_result
+      loop_control:
+        label: "{{ item }}"
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - (groups.get(ceph_osd_group, []) | length) > 0
+
+    # ----- OSD devices: explicit list only, zap opt-in, never auto-zap -----
+    - name: Ceph - zap explicitly listed OSD devices (only when ceph_osd_zap=true)
+      ansible.builtin.command: >-
+        ceph orch device zap --force {{ item.0.key }} --device /dev/{{ item.1 }}
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      loop: "{{ ceph_osd_devices | dict2items | subelements('value') }}"
+      register: ceph_osd_zap_result
+      loop_control:
+        label: "{{ item.0.key }}/{{ item.1 }}"
+      when:
+        - ceph_osd_zap | bool
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - deploy OSDs on explicitly listed devices (no auto-zap, no all-available-devices)
+      ansible.builtin.command: >-
+        ceph orch apply osd {{ item.0.key }} --devices {{ item.0.value | map('prefix', '/dev/') | join(',') }}
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      loop: "{{ ceph_osd_devices | dict2items }}"
+      register: ceph_osd_apply_result
+      loop_control:
+        label: "{{ item.0.key }}"
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - item.0.value | length > 0
+
+    - name: Ceph - report hosts without explicit OSD devices (no OSD changes made)
+      ansible.builtin.debug:
+        msg: "No OSD changes for {{ item }} (not in ceph_osd_devices or empty device list)."
+      loop: "{{ groups.get(ceph_osd_group, []) }}"
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - item not in ceph_osd_devices
+
+    # ----- CRUSH: replicated size 3 / min_size 2 defaults + rbd pool -----
+    - name: Ceph - set default replicated pool size 3 / min_size 2
+      ansible.builtin.command: >-
+        ceph config set mon osd_pool_default_size 3
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - set default replicated pool min_size 2
+      ansible.builtin.command: >-
+        ceph config set mon osd_pool_default_min_size 2
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - probe whether the rbd pool exists
+      ansible.builtin.command: ceph osd pool get rbd size
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_rbd_pool_probe
+      changed_when: false
+      failed_when: false  # probe: rbd pool may not exist yet; create task decides
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - create replicated rbd pool when missing
+      ansible.builtin.command: ceph osd pool create rbd
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_osd_rbd_create
+      changed_when: (ceph_osd_rbd_create.rc | default(1)) == 0
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - ceph_rbd_pool_probe.rc | default(1) != 0
+
+    - name: Ceph - set rbd pool size 3 / min_size 2
+      ansible.builtin.command: >-
+        ceph osd pool set rbd {{ item }}
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      loop:
+        - size 3
+        - min_size 2
+      changed_when: false
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - (ceph_osd_rbd_create is succeeded) or (ceph_rbd_pool_probe.rc | default(1) == 0)
+
+    # ----- Telemetry off, dashboard off by default (opt-in enable below) -----
+    - name: Ceph - disable telemetry
+      ansible.builtin.command: ceph telemetry off
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - assert dashboard password provided when enabling dashboard
+      ansible.builtin.assert:
+        that:
+          - ceph_dashboard_password | length > 0
+        fail_msg: >-
+          ceph_dashboard_password must be set via -e or vault when ceph_dashboard_enabled=true
+          (no credentials in playbooks or history).
+      when: ceph_dashboard_enabled | bool
+
+    - name: Ceph - enable dashboard (opt-in; disabled by default via --skip-dashboard)
+      ansible.builtin.command: ceph dashboard enable
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      no_log: true
+      when: ceph_dashboard_enabled | bool
+
+    - name: Ceph - create/update dashboard admin password (opt-in)
+      ansible.builtin.command: >-
+        ceph dashboard ac-user-create admin {{ ceph_dashboard_password }}
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      no_log: true
+      when: ceph_dashboard_enabled | bool
+
+    # ----- ceph.conf: overwrite gate, render candidate, validate, atomic install -----
+    - name: "Ceph - set ceph.conf overwrite decision: new file"
+      ansible.builtin.set_fact:
+        ceph_conf_overwrite_decision: "yes"
+      when: not (ceph_conf_stat.stat.exists | default(false))
+
+    - name: "Ceph - set ceph.conf overwrite decision: from variable"
+      ansible.builtin.set_fact:
+        ceph_conf_overwrite_decision: "{{ os_prep_config_overwrite }}"
+      when:
+        - ceph_conf_stat.stat.exists | default(false)
+        - os_prep_config_overwrite in ['yes', 'no']
+
+    - name: Ceph - prompt before overwriting existing ceph.conf
+      ansible.builtin.pause:
+        prompt: "{{ ceph_conf_path }} exists on {{ ceph_bootstrap_host_effective }}. Overwrite? (yes/no): "
+      register: ceph_conf_prompt
+      when:
+        - ceph_conf_stat.stat.exists | default(false)
+        - os_prep_config_overwrite == 'prompt'
+
+    - name: Ceph - validate ceph.conf overwrite prompt answer
+      ansible.builtin.assert:
+        that:
+          - (ceph_conf_prompt.user_input | default('') | lower) in ['yes', 'no']
+        fail_msg: "Overwrite prompt answer must be exactly yes or no."
+      when:
+        - os_prep_config_overwrite == 'prompt'
+        - not (ceph_conf_prompt.skipped | default(false))
+
+    - name: "Ceph - set ceph.conf overwrite decision: from prompt"
+      ansible.builtin.set_fact:
+        ceph_conf_overwrite_decision: "{{ ceph_conf_prompt.user_input | default('no') | lower }}"
+      when:
+        - ceph_conf_stat.stat.exists | default(false)
+        - os_prep_config_overwrite == 'prompt'
+        - not (ceph_conf_prompt.skipped | default(false))
+
+    - name: Ceph - render ceph.conf candidate (same filesystem as live config)
+      ansible.builtin.copy:
+        content: |
+          [global]
+          fsid = {{ ceph_fsid.stdout | trim }}
+
+          # Best-practice hints — uncomment and set for your network before overwriting:
+          # public_network = 10.0.2.0/24
+          # cluster_network = 10.0.3.0/24
+        dest: "{{ ceph_conf_candidate }}"
+        owner: root
+        group: root
+        mode: "0644"
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      when:
+        - ceph_conf_overwrite_decision | default('no') == 'yes'
+        - ceph_fsid is defined
+
+    - name: Ceph - validate ceph.conf candidate with ceph-conf
+      ansible.builtin.command: >-
+        ceph-conf -c {{ ceph_conf_candidate }} --show-config
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      register: ceph_conf_validate
+      when:
+        - ceph_conf_overwrite_decision | default('no') == 'yes'
+        - ceph_fsid is defined
+
+    - name: Ceph - atomically install validated ceph.conf (timestamped backup)
+      ansible.builtin.copy:
+        src: "{{ ceph_conf_candidate }}"
+        dest: "{{ ceph_conf_path }}"
+        remote_src: yes
+        owner: root
+        group: root
+        mode: "0644"
+        backup: yes
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      when:
+        - ceph_conf_overwrite_decision | default('no') == 'yes'
+        - ceph_fsid is defined
+        - ceph_conf_validate.rc | default(0) == 0
+
+    - name: Ceph - remove ceph.conf candidate file
+      ansible.builtin.file:
+        path: "{{ ceph_conf_candidate }}"
+        state: absent
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+
+    # ----- Report -----
+    - name: Ceph - report cluster status
+      ansible.builtin.command: ceph -s
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      changed_when: false
+      register: ceph_status
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
