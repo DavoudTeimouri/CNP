@@ -16,8 +16,8 @@
 #   must be an IP. cephadm pulls and runs containers itself — no Docker/Podman
 #   runtime prep on targets and no container_runtime vars here. cephadm bootstrap
 #   expects root SSH (ansible_user: root) on MON hosts; this playbook distributes
-#   the bootstrap host's root SSH public key to all Ceph hosts so cephadm can
-#   reach them.
+#   cephadm's cluster key (/etc/ceph/ceph.pub, created at bootstrap) to all Ceph
+#   hosts so cephadm can reach them — NOT root's ~/.ssh/id_rsa.pub.
 
 - name: Deploy Ceph cluster (cephadm, separate MON/OSD groups)
   hosts: all
@@ -214,27 +214,32 @@
         - ceph_osd_zap | bool
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
 
-    - name: Ceph - compute set of devices reported available by orchestrator
+    - name: Ceph - compute available devices per host (fail-closed per host)
       ansible.builtin.set_fact:
-        ceph_available_devices: >-
-          {{ ceph_device_ls_raw.stdout | default('[]')
-             | from_json
-             | map(attribute='devices') | flatten
-             | selectattr('available', 'equalto', true)
-             | map(attribute='path') | list }}
+        ceph_available_devices_by_host: >-
+          {{ ceph_available_devices_by_host | default({}) | combine({
+            item.name: (item.devices | default([]) | selectattr('available','equalto',true)
+                        | map(attribute='path') | list)
+          }) }}
+      loop: "{{ ceph_device_ls_raw.stdout | default('[]') | from_json }}"
+      loop_control:
+        label: "{{ item.name }}"
       when:
         - ceph_osd_zap | bool
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
 
-    - name: Ceph - refuse to zap devices not reported available (in-use or unknown)
+    - name: Ceph - refuse to zap devices not reported available on that host
       ansible.builtin.assert:
         that:
-          - ("/dev/" + item.1) in (ceph_available_devices | default([]))
+          - ("/dev/" + item.1) in (ceph_available_devices_by_host.get(item.0.key, []) | default([]))
         fail_msg: >-
-          Refusing to zap {{ item.0.key }}:/dev/{{ item.1 }} — not reported 'available' by
-          `ceph orch device ls` (in use by an OSD, or unknown to the orchestrator).
+          Refusing to zap {{ item.0.key }}:/dev/{{ item.1 }} — not reported 'available'
+          on that host by `ceph orch device ls` (in use by an OSD, unknown to the
+          orchestrator, or inventory not yet refreshed after host add).
           Wiping an in-use device destroys data. Unset ceph_osd_zap to skip,
-          or remove the device from ceph_osd_devices.
+          remove the device from ceph_osd_devices, or wait for `ceph orch device ls`
+          to refresh and re-run. `ceph orch device ls --refresh` kicks the scan; allow
+          ~1-2 minutes for the orchestrator to enumerate devices on new hosts.
       loop: "{{ ceph_osd_devices | dict2items | subelements('value') }}"
       loop_control:
         label: "{{ item.0.key }}/{{ item.1 }}"

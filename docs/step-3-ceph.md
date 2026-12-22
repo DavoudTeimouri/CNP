@@ -185,6 +185,7 @@ Expected: HEALTH_OK (once OSDs are in), 3 mons in quorum, one OSD per listed dev
 
 1. Identify spare disks per OSD host: `lsblk` (no partitions, no filesystems, not in use).
 2. List them bare in `ceph_osd_devices`, e.g. `-e ceph_osd_devices='{osd-01:[nvme0n1],osd-02:[nvme0n1]}'`.
+> ⏱ First-deploy note: `ceph orch device ls` inventory is cached per host and may not yet enumerate devices on hosts just added to the orchestrator. The zap guard will refuse all listed devices until `available` appears — fail-safe, not a bug. Wait ~1-2 minutes, or run `ceph orch device ls --refresh` on the bootstrap host and re-check, before re-running deploy.
 3. Run deploy with `-e ceph_osd_zap=true` **only** after confirming the devices are dispensable — `ceph orch device zap <host> /dev/<dev> --force` wipes partition tables/data.
 4. `ceph_osd_zap=true` is required on every run with a non-empty `ceph_osd_devices` — the playbook's preflight refuses device changes otherwise (wipe or not).
 5. To add a disk later: append it to `ceph_osd_devices`, keep `-e ceph_osd_zap=true` **only if that device is blank/unused**, re-run deploy scoped to the OSD group. ⚠️ Any listed device not reported `available` by `ceph orch device ls` (e.g. one that already holds an OSD) now **fails the play before any zap** — remove such devices from `ceph_osd_devices` before re-running. Do NOT leave `ceph_osd_zap=true` set blindly on re-runs: the guard prevents data loss, but listing already-used devices will halt the run.
@@ -205,6 +206,6 @@ Expected: HEALTH_OK (once OSDs are in), 3 mons in quorum, one OSD per listed dev
 - `/etc/ceph/ceph.conf`, `/etc/ceph/cephadm.conf` — owned by cephadm; these playbooks never write them (`ceph.conf` is created by `cephadm bootstrap`, managed by cephadm thereafter).
 - OSD data lives on the listed devices under `/var/lib/ceph/...` (managed by cephadm containers).
 - Revert a ceph.conf change: cephadm/ceph.conf edits are outside this playbook — restore from your own backup and retry.
-- `ceph orch device zap` in Squid has **no** active-OSD guard (the `osd_id_list` check is dead code in `zap_device`) — it wipes whatever you point it at. The playbook compensates: it refuses to zap any listed device not reported `available` by `ceph orch device ls` (skip-or-fail, no silent data loss). Remove an OSD first (`ceph orch osd rm`, `ceph osd purge`) outside this playbook, and drop its device from `ceph_osd_devices`.
+- `ceph orch device zap` in Squid has **no** active-OSD guard (the `osd_id_list` check is dead code in `zap_device`) — it wipes whatever you point it at. The playbook compensates: it refuses to zap any listed device not reported `available` by `ceph orch device ls` (fail-before-zap, no silent data loss). Remove an OSD first (`ceph orch osd rm`, `ceph osd purge`) outside this playbook, and drop its device from `ceph_osd_devices`.
 - Orchestrator commands run on the bootstrap host; if a host add fails with "already exists", the playbook's pre-check makes it a no-op.
 - This step creates no project data directory under `/workspace/projects` (Ceph is container-managed by cephadm); state lives on the Ceph hosts themselves.
