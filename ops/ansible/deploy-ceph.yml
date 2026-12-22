@@ -99,6 +99,15 @@
           (got {{ (ceph_osd_devices.values() | flatten | length) }}).
       when: (ceph_osd_devices | length) > 0
 
+    - name: Ceph - assert container runtime is prepped (cephadm pulls images with it)
+      ansible.builtin.assert:
+        that:
+          - (container_runtime | default('')) in ['docker', 'podman']
+        fail_msg: >-
+          container_runtime must be docker or podman (set with -e). Run
+          os-prep-container-runtime.yml before deploy-ceph.yml so cephadm has an
+          engine to pull Ceph images with.
+
     # ----- Bootstrap host prerequisites -----
     - name: Ceph - verify cephadm installed on bootstrap host (run os-prep-ceph.yml first)
       ansible.builtin.command: cephadm --version
@@ -200,7 +209,32 @@
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - (groups.get(ceph_osd_group, []) | length) > 0
 
-    # ----- OSD devices: explicit list only, zap opt-in, never auto-zap -----
+    # ----- OSD idempotency: skip devices on hosts that already host OSDs (zap=false) -----
+    # When ceph_osd_zap != true we never wipe; skip hosts/devices already consumed by
+    # existing OSDs instead of failing or conflicting with cephadm.
+    - name: Ceph - probe OSD tree for hosts already running OSDs
+      ansible.builtin.command: ceph osd tree -f json
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_osd_tree_raw
+      changed_when: false
+      failed_when: false  # empty cluster → no OSDs yet; proceed
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
+    - name: Ceph - compute hosts that already consume OSD devices
+      ansible.builtin.set_fact:
+        ceph_osd_consumed_hosts: >-
+          {{ ceph_osd_tree_raw.stdout | default('{}')
+             | from_json
+             | map(attribute='nodes')
+             | flatten
+             | selectattr('type', 'equalto', 'osd')
+             | map(attribute='name')
+             | unique | list }}
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - ceph_osd_zap | bool != true
     # Squid's built-in active-OSD guard in 'ceph orch device zap' is dead code
     # (zap_device never populates its in-use check), so WE must refuse to zap
     # any device not reported 'available' by 'ceph orch device ls'.
@@ -272,6 +306,7 @@
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - item.0.value | length > 0
+        - ceph_osd_zap | bool != true or item.1 not in (ceph_osd_consumed_devices.get(item.0.key, []) | default([]))
 
     - name: Ceph - report hosts without explicit OSD devices (no OSD changes made)
       ansible.builtin.debug:
@@ -333,14 +368,24 @@
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - (ceph_osd_rbd_create is succeeded) or (ceph_rbd_pool_probe.rc | default(1) == 0)
 
+    - name: Ceph - probe whether rbd pool already has the rbd application enabled
+      ansible.builtin.command: ceph osd pool application get rbd
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_rbd_app_probe
+      changed_when: false
+      failed_when: false  # probe: absent → enable task decides
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+
     - name: Ceph - enable rbd application on rbd pool
       ansible.builtin.command: ceph osd pool application enable rbd rbd
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
-      changed_when: false
+      changed_when: true
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
-        - (ceph_osd_rbd_create is succeeded) or (ceph_rbd_pool_probe.rc | default(1) == 0)
+        - ceph_rbd_app_probe.rc | default(1) != 0
 
     # ----- Telemetry off, dashboard off by default (opt-in enable below) -----
     - name: Ceph - disable telemetry

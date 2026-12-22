@@ -19,20 +19,15 @@
     - sysctl/container-runtime.yml
   vars:
     role_name: container-runtime
-    container_runtime_choice: "{{ container_runtime | default('prompt') }}"
+    container_runtime_choice: "{{ container_runtime | default('unset') }}"
 
   tasks:
-    - name: Container runtime - prompt user to choose runtime
-      ansible.builtin.pause:
-        prompt: "Container runtime: [1] Docker [2] Podman [1]: "
-      when: container_runtime_choice == 'prompt'
-      register: container_choice_prompt
-
-    - name: Container runtime - resolve choice
-      ansible.builtin.set_fact:
-        container_runtime_effective: >-
-          {{ {'1': 'docker', '2': 'podman', '': 'docker', 'docker': 'docker', 'podman': 'podman'}
-             [((container_choice_prompt.user_input | default('1') if container_choice_prompt is defined else '1') | string | lower) if container_runtime_choice == 'prompt' else container_runtime_choice | lower] | default('invalid') }}
+    - name: Container runtime - fail fast unless preset via -e
+      ansible.builtin.fail:
+        msg: >-
+          container_runtime is not set. Pass -e container_runtime=docker|podman
+          (required in non-interactive/CI runs). Interactive prompt removed on purpose.
+      when: container_runtime_choice == 'unset'
 
     - name: Container runtime - fail fast on invalid choice
       ansible.builtin.fail:
