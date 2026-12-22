@@ -13,11 +13,12 @@
 #   ansible-playbook -i inventory.yml -l 'ceph_mon:ceph_osd' ops/ansible/deploy-ceph.yml \
 #     -e ceph_osd_devices='{osd-01:[sdb,sdc],osd-02:[sdb]}' -e ceph_osd_zap=true
 # Notes: run os-prep-ceph.yml on every ceph_mon/ceph_osd host first. ansible_host
-#   must be an IP. cephadm pulls and runs containers itself — no Docker/Podman
-#   runtime prep on targets and no container_runtime vars here. cephadm bootstrap
-#   expects root SSH (ansible_user: root) on MON hosts; this playbook distributes
-#   cephadm's cluster key (/etc/ceph/ceph.pub, created at bootstrap) to all Ceph
-#   hosts so cephadm can reach them — NOT root's ~/.ssh/id_rsa.pub.
+#   must be an IP. cephadm pulls and runs containers itself (Docker or Podman —
+#   set container_runtime=docker|podman via -e before deploy so cephadm has an
+#   engine to pull Ceph images with). cephadm bootstrap expects root SSH
+#   (ansible_user: root) on MON hosts; this playbook distributes cephadm's cluster
+#   key (/etc/ceph/ceph.pub) to all Ceph hosts so cephadm can reach them — NOT
+#   root's ~/.ssh/id_rsa.pub.
 
 - name: Deploy Ceph cluster (cephadm, separate MON/OSD groups)
   hosts: all
@@ -209,32 +210,6 @@
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - (groups.get(ceph_osd_group, []) | length) > 0
 
-    # ----- OSD idempotency: skip devices on hosts that already host OSDs (zap=false) -----
-    # When ceph_osd_zap != true we never wipe; skip hosts/devices already consumed by
-    # existing OSDs instead of failing or conflicting with cephadm.
-    - name: Ceph - probe OSD tree for hosts already running OSDs
-      ansible.builtin.command: ceph osd tree -f json
-      delegate_to: "{{ ceph_bootstrap_host_effective }}"
-      run_once: true
-      register: ceph_osd_tree_raw
-      changed_when: false
-      failed_when: false  # empty cluster → no OSDs yet; proceed
-      when:
-        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
-
-    - name: Ceph - compute hosts that already consume OSD devices
-      ansible.builtin.set_fact:
-        ceph_osd_consumed_hosts: >-
-          {{ ceph_osd_tree_raw.stdout | default('{}')
-             | from_json
-             | map(attribute='nodes')
-             | flatten
-             | selectattr('type', 'equalto', 'osd')
-             | map(attribute='name')
-             | unique | list }}
-      when:
-        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
-        - ceph_osd_zap | bool != true
     # Squid's built-in active-OSD guard in 'ceph orch device zap' is dead code
     # (zap_device never populates its in-use check), so WE must refuse to zap
     # any device not reported 'available' by 'ceph orch device ls'.
@@ -306,7 +281,6 @@
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - item.0.value | length > 0
-        - ceph_osd_zap | bool != true or item.1 not in (ceph_osd_consumed_devices.get(item.0.key, []) | default([]))
 
     - name: Ceph - report hosts without explicit OSD devices (no OSD changes made)
       ansible.builtin.debug:
@@ -434,7 +408,7 @@
       when: ceph_dashboard_enabled | bool
 
     - name: Ceph - probe whether dashboard admin user already exists
-      ansible.builtin.command: ceph dashboard ac-user-show admin
+      ansible.builtin.command: ceph dashboard ac-user-get admin
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
       register: ceph_dashboard_admin_check
