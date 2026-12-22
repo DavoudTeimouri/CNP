@@ -107,6 +107,18 @@
       when: artifact_manager_effective not in ['harbor', 'nexus', 'skip']
       register: artifact_choice_result
 
+    - name: Artifact - require validated container runtime
+      ansible.builtin.assert:
+        that:
+          - (container_runtime | default('')) | lower in ['docker', 'podman']
+        fail_msg: "Set -e container_runtime=docker|podman and run os-prep-container-runtime.yml first."
+      when: artifact_manager_effective in ['harbor', 'nexus']
+
+    - name: Artifact - resolve validated container runtime
+      ansible.builtin.set_fact:
+        container_runtime_effective: "{{ container_runtime | lower }}"
+      when: artifact_manager_effective in ['harbor', 'nexus']
+
     - name: Artifact - gather free disk space (recommendation only)
       ansible.builtin.setup:
         gather_subset:
@@ -121,14 +133,14 @@
       loop: "{{ ([artifact_http_port] + ([artifact_https_port] if artifact_tls_cert | length > 0 else []) if artifact_manager_effective == 'harbor' else [8081, nexus_docker_hosted_port, nexus_docker_proxy_port] + (nexus_extra_ports | default([]) | map('regex_replace', ':.*$', '') | map('int') | list)) }}"
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_ports_result
-      failed_when: false  # preflight probe: occupied ports reported in recap; deploy continues by design
-      ignore_unreachable: true
+      ignore_unreachable: false
 
     - name: Artifact - check container runtime present
       ansible.builtin.command: "{{ 'docker --version' if container_runtime_effective == 'docker' else 'podman --version' }}"
       register: artifact_runtime_check
-      failed_when: false  # probe: result for optional example hint; missing runtime surfaces at compose up
       changed_when: false
+      failed_when: artifact_runtime_check.rc != 0
+      no_log: true
       when: artifact_manager_effective in ['harbor', 'nexus']
 
     - name: Artifact - create data directories
@@ -160,8 +172,8 @@
         - { path: "{{ artifact_data_root }}/harbor/config/portal", owner: "10000", group: "10000" }
         - { path: "{{ artifact_data_root }}/harbor/config/log", owner: "10000", group: "10000" }
         - { path: "{{ artifact_data_root }}/harbor/config/core", owner: "10000", group: "10000" }
-        - { path: "{{ artifact_data_root }}/nexus/data", owner: "200", group: "200" }
-        - { path: "{{ artifact_data_root }}/nexus/logs", owner: "200", group: "200" }
+        - { path: "{{ artifact_data_root }}/nexus/data", owner: "200", group: "200", mode: "0750" }
+        - { path: "{{ artifact_data_root }}/nexus/logs", owner: "200", group: "200", mode: "0750" }
       when: artifact_manager_effective in ['harbor', 'nexus']
       register: artifact_dirs_result
       changed_when: (artifact_dirs_result.changed | default(false))
@@ -453,6 +465,7 @@
         owner: "10000"
         group: "10000"
         mode: "0600"
+      no_log: true
       loop:
         - { content: "{{ artifact_tls_cert | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/server.crt" }
         - { content: "{{ artifact_tls_key | trim }}", dest: "{{ artifact_data_root }}/harbor/config/proxy/server.key" }
@@ -498,6 +511,7 @@
         - artifact_conf_overwrites[item.dest] | default('yes') == 'yes'
       register: harbor_config_render_result
       changed_when: (harbor_config_render_result.results | default([]) | selectattr('changed', 'true') | list | length) > 0
+      no_log: true
 
     - name: Harbor - render proxy nginx.conf (http or https file by TLS)
       ansible.builtin.template:

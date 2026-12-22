@@ -335,6 +335,14 @@
       when: os_prep_is_rhel | bool and os_prep_selinux_disable | bool
       register: selinux_result
 
+    - name: Disable SELinux - apply permissive mode immediately
+      ansible.builtin.command: setenforce 0
+      when:
+        - os_prep_is_rhel | bool and os_prep_selinux_disable | bool
+        - selinux_result.changed | default(false)
+      changed_when: true
+      failed_when: false  # best-effort: disabled config persists; reboot may still be required
+
     # ----- Block: Firewall port assertion -----
     # Description: assert CNP-required ports are allowed by firewalld when it is running.
     #   Prep never edits firewalld; a failure names the port to open manually (or adjust
@@ -374,11 +382,21 @@
       when: os_prep_swap_off | bool
       register: fstab_conf_exists
 
-    - name: Disable swap - comment out swap in fstab
+    - name: Disable swap - backup fstab before edit
+      ansible.builtin.copy:
+        src: /etc/fstab
+        dest: "/etc/fstab.cnp.bak.{{ ansible_date_time.iso8601_basic_short }}"
+        remote_src: true
+        mode: "0600"
+      when:
+        - os_prep_swap_off | bool
+        - fstab_conf_exists.stat.exists | default(false)
+
+    - name: Disable swap - comment only swap filesystem entries in fstab
       ansible.builtin.replace:
         path: /etc/fstab
-        regexp: '^([^#\n].*swap.*)$'
-        replace: '# disabled by swap-off: \1'
+        regexp: '^([^#\n\s]+\s+[^#\n\s]+\s+swap\s+[^#\n]*)$'
+        replace: '# disabled by swap-off: \\1'
         after: ''
         before: ''
       when:

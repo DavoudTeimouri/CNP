@@ -338,7 +338,8 @@ if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) e
 fi
 run_cmd "Installing compatible Ansible pins" bash -c "PIP_FLAGS=(); pip3 install --help 2>/dev/null | grep -q -- '--break-system-packages' && PIP_FLAGS+=('--break-system-packages'); pip3 install 'ansible-core==2.17.6' 'ansible==10.6.0' \"\${PIP_FLAGS[@]}\""
 
-# No Galaxy install: collections used by playbooks (ansible.posix) ship with the ansible pip package.
+# Install collections used by playbooks; ansible.posix is separate from ansible-core/pip bundle.
+run_cmd "Installing Ansible collections" ansible-galaxy collection install ansible.posix
 
 # 5. Create workspace directory structure
 log_step "Creating workspace directory structure"

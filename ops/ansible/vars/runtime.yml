@@ -7,7 +7,7 @@
 # -- Block: Container runtime (infrastructure, not a role) --
 # Description: bridge/pool/MTU, drivers, mirrors/insecure registries, proxy env, package map.
 # Container Runtime Prep (any container host) — os-prep-container-runtime.yml
-container_runtime: "prompt"          # prompt|docker|podman (default prompt; preset to skip asking)
+container_runtime: ""                  # required: docker|podman; pass with -e (no interactive defaults)
 container_data_root: ""              # empty = distro default (/var/lib/docker|podman under /workspace/projects override when set)
 container_bridge_network: "172.31.0.1/24"  # Docker bip gateway (empty = Docker default)
 container_bridge_subnet: ""          # fixed-cidr (empty = derive from pool)

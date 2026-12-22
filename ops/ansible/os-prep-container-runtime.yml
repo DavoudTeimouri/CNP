@@ -19,7 +19,7 @@
     - sysctl/container-runtime.yml
   vars:
     role_name: container-runtime
-    container_runtime_choice: "{{ container_runtime | default('unset') }}"
+    container_runtime_choice: "{{ container_runtime | default('unset', true) }}"
 
   tasks:
     - name: Container runtime - fail fast unless preset via -e
@@ -28,6 +28,10 @@
           container_runtime is not set. Pass -e container_runtime=docker|podman
           (required in non-interactive/CI runs). Interactive prompt removed on purpose.
       when: container_runtime_choice == 'unset'
+
+    - name: Container runtime - resolve validated choice
+      ansible.builtin.set_fact:
+        container_runtime_effective: "{{ container_runtime_choice | lower }}"
 
     - name: Container runtime - fail fast on invalid choice
       ansible.builtin.fail:
