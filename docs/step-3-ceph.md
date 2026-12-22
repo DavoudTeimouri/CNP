@@ -164,7 +164,7 @@ Expected self-check output:
 ```
 [WARNING]: ... (inventory has unhosted vars only — normal for example inventory)
 playbook ... syntax OK (for each playbook)
-OK: 135 vars split once; N annotated failure suppressions (1–23)
+OK: 135 vars split once; N annotated failure suppressions (1–22)
 # both greps print nothing
 ```
 
