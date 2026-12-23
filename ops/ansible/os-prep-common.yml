@@ -363,11 +363,27 @@
       loop: "{{ firewall_ports_query.results | default([]) }}"
       when: os_prep_firewall_ports | default([]) | length > 0
 
+    - name: Disable swap - list active swap before
+      ansible.builtin.command: swapon --show --noheadings
+      register: swap_before
+      changed_when: false
+      failed_when: false
+      when: os_prep_swap_off | bool
+
     - name: Disable swap - swapoff all
       ansible.builtin.command: swapoff -a
       when: os_prep_swap_off | bool
       register: swapoff_result
-      changed_when: (swapoff_result.rc | default(1)) == 0 and (swapoff_result.stdout | default('')) != ''
+      changed_when: >-
+        (swapoff_result.rc | default(1)) == 0
+        and (swap_before.stdout | default('') | length) > 0
+
+    - name: Disable swap - assert no active swap remains
+      ansible.builtin.command: swapon --show --noheadings
+      register: swap_after
+      changed_when: false
+      failed_when: (swap_after.stdout | default('') | length) > 0
+      when: os_prep_swap_off | bool
 
     - name: Disable swap - unmount swap mountpoints
       ansible.posix.mount:

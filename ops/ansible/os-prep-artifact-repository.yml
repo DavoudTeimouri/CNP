@@ -22,6 +22,7 @@
   gather_facts: yes
   vars_files:
     - vars/common.yml
+    - vars/artifact.yml
     - sysctl/artifact-repository.yml
   vars:
     role_name: artifact-repository
@@ -66,3 +67,22 @@
       when: (artifact_repository_sysctl | default({}) | length) > 0
       register: artifact_role_sysctl
       changed_when: (artifact_role_sysctl.changed | default(false))
+
+    - name: Artifact-repository role - query firewalld for artifact ports
+      ansible.builtin.command: "firewall-cmd --query-port={{ item }}"
+      loop: "{{ artifact_firewall_ports | default([]) }}"
+      register: artifact_firewall_ports_query
+      changed_when: false
+      failed_when: false  # probe: firewalld absent/stopped passes; assert task fail-closes when running
+      when: artifact_firewall_ports | default([]) | length > 0
+
+    - name: Artifact-repository role - assert artifact ports allowed (firewalld only)
+      ansible.builtin.assert:
+        that:
+          - (item.rc | default(1)) != 0 or (item.stdout | default('') | trim | lower) == 'yes'
+        fail_msg: >-
+          Artifact port '{{ item.item }}' is not allowed by firewalld. Open it manually:
+          firewall-cmd --permanent --add-port={{ item.item }} --reload
+          (or clear artifact_firewall_ports).
+      loop: "{{ artifact_firewall_ports_query.results | default([]) }}"
+      when: artifact_firewall_ports | default([]) | length > 0

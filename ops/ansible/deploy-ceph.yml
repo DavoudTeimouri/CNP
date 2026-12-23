@@ -269,6 +269,30 @@
         - ceph_osd_zap | bool
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
 
+    - name: Ceph - probe existing OSD devices per host
+      ansible.builtin.command: ceph orch device ls --format json
+      delegate_to: "{{ ceph_bootstrap_host_effective }}"
+      run_once: true
+      register: ceph_device_ls_raw
+      changed_when: false
+      failed_when: false  # probe: empty cluster → no devices yet
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - ceph_osd_devices | length > 0
+
+    - name: Ceph - compute consumed devices per host (skip already-claimed devices)
+      ansible.builtin.set_fact:
+        ceph_consumed_devices: >-
+          {{ ceph_consumed_devices | default({}) | combine({
+            item.name: (item.devices | default([]) | map(attribute='path') | list)
+          }) }}
+      loop: "{{ ceph_device_ls_raw.stdout | default('[]') | from_json }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
+        - ceph_osd_devices | length > 0
+
     - name: Ceph - deploy OSDs on explicitly listed devices (no auto-zap, no all-available-devices)
       ansible.builtin.command: >-
         ceph orch daemon add osd {{ item.0.key }}:/dev/{{ item.1 }}
@@ -281,6 +305,7 @@
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - item.0.value | length > 0
+        - ("/dev/" + item.1) not in (ceph_consumed_devices.get(item.0.key, []) | default([]))
 
     - name: Ceph - report hosts without explicit OSD devices (no OSD changes made)
       ansible.builtin.debug:
@@ -356,7 +381,7 @@
       ansible.builtin.command: ceph osd pool application enable rbd rbd
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
-      changed_when: true
+      changed_when: (ceph_rbd_app_probe.rc | default(1)) != 0
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
         - ceph_rbd_app_probe.rc | default(1) != 0
@@ -370,12 +395,17 @@
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
 
-    - name: Ceph - poll cluster health (best-effort; cluster may be WARN until OSDs land)
-      ansible.builtin.shell: ceph health || true
+    - name: Ceph - assert cluster health OK after bootstrap
+      ansible.builtin.command: ceph health
       delegate_to: "{{ ceph_bootstrap_host_effective }}"
       run_once: true
-      register: ceph_health
+      register: ceph_health_result
       changed_when: false
+      failed_when: >-
+        ("HEALTH_ERR" in ceph_health_result.stdout)
+        or (("HEALTH_WARN" in ceph_health_result.stdout)
+            and ("no osds" not in ceph_health_result.stdout)
+            and ("reduced data availability" not in ceph_health_result.stdout))
       when:
         - (ceph_conf_stat.stat.exists | default(false)) or (ceph_bootstrap_result is succeeded)
 

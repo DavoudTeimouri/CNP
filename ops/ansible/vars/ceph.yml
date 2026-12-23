@@ -38,6 +38,11 @@ ceph_osd_zap: false
 ceph_public_network: "10.0.2.0/24"
 ceph_cluster_network: "10.0.3.0/24"
 
+# Firewall - CNP ports Ceph needs allowed (asserted by os-prep-ceph.yml; prep never edits firewalld).
+ceph_firewall_ports:
+  - 6789/tcp
+  - 6800-7300/tcp
+
 # Raw Docker path (Step 3a) inputs — set via -e or inventory/group vars;
 # the cephadm path pulls its own image via --registry-url quay.io.
 ceph_mon_ips: ""

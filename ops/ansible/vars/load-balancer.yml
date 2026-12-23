@@ -27,6 +27,12 @@ lb_haproxy_stats_user: ""           # optional stats auth; set both user+passwor
 lb_haproxy_stats_password: ""       # via -e/vault-if-enabled; never commit real secrets
 lb_haproxy_extra_config: ""        # future frontends/backends appended verbatim (see step guide)
 
+# Firewall - CNP ports LB needs allowed (asserted by os-prep-external-load-balancer.yml; prep never edits firewalld).
+lb_firewall_ports:
+  - 80/tcp
+  - 443/tcp
+  - 8404/tcp
+
 lb_packages:
   Debian: [haproxy, keepalived, procps]
   RedHat: [haproxy, keepalived, procps-ng]

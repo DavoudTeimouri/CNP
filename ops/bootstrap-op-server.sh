@@ -264,6 +264,14 @@ if [[ $REPO_FAIL -gt 0 ]]; then
   exit 1
 fi
 
+# Disk space minimum for Harbor images + workspace state
+AVAIL_MB=$(df -m --output=avail /workspace | tail -1 | tr -d '[:space:]')
+if [[ "${AVAIL_MB:-0}" -lt 5120 ]]; then
+  log_error "Insufficient disk space on /workspace: ${AVAIL_MB:-0} MB available, 5120 MB required. Nothing was installed."
+  exit 1
+fi
+log_success "  sufficient disk space: ${AVAIL_MB:-0} MB available"
+
 # Only after checks pass: configure internal mirror if preset.
 if [[ "$PKG_SOURCE" == "internal" ]]; then
   if [[ -z "$INTERNAL_MIRROR_URL" ]]; then
@@ -337,6 +345,7 @@ if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) e
   exit 1
 fi
 run_cmd "Installing compatible Ansible pins" bash -c "PIP_FLAGS=(); pip3 install --help 2>/dev/null | grep -q -- '--break-system-packages' && PIP_FLAGS+=('--break-system-packages'); pip3 install 'ansible-core==2.17.6' 'ansible==10.6.0' \"\${PIP_FLAGS[@]}\""
+run_cmd "Verifying Ansible version" bash -c 'ansible-playbook --version | head -1 | grep -q "ansible \[core: 2.17\."'
 
 # Install collections used by playbooks; ansible.posix is separate from ansible-core/pip bundle.
 run_cmd "Installing Ansible collections" ansible-galaxy collection install ansible.posix
@@ -419,7 +428,7 @@ log_step "Cloning repository"
 REPO_DIR=/workspace/ansible
 if [[ ! -d "$REPO_DIR/.git" ]]; then
   echo "Cloning repository..."
-  run_cmd "Cloning CNP repository" git clone https://github.com/DavoudTeimouri/CNP.git "$REPO_DIR"
+  run_cmd "Cloning CNP repository" git clone -b main https://github.com/DavoudTeimouri/CNP.git "$REPO_DIR"
 else
   echo "Repository already cloned at $REPO_DIR."
 fi

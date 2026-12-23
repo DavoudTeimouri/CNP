@@ -1,0 +1,41 @@
+name: static-checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible pins
+        run: pip3 install 'ansible-core==2.17.6' 'ansible==10.6.0' --break-system-packages
+
+      - name: Install collections and validator binaries
+        run: |
+          ansible-galaxy collection install ansible.posix
+          sudo apt-get update -y && sudo apt-get install -y haproxy keepalived
+
+      - name: Syntax-check standalone playbooks
+        run: |
+          for p in ops/ansible/*-prep-*.yml ops/ansible/deploy-*.yml; do
+            ansible-playbook -i inventory.yml --syntax-check "$p"
+          done
+
+      - name: Vars failure-policy check
+        run: python3 ops/ansible/vars-failure-policy-check.py
+
+      - name: Bootstrap shell syntax
+        run: bash -n ops/bootstrap-op-server.sh
+
+      - name: LB template validation (native haproxy/keepalived validators)
+        run: python3 ops/ansible/load-balancer-template-check.py

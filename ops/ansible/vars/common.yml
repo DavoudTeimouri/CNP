@@ -33,10 +33,11 @@ os_prep_services_disable:
   - bluetooth
 
 # SELinux (RHEL-based only)
-os_prep_selinux_disable: true
+# opt-in: disabling SELinux is a production security regression — default off.
+os_prep_selinux_disable: false
 
 # Swap
-os_prep_swap_off: true
+os_prep_swap_off: false
 os_prep_swap_mounts:
   - /swap
   - /swapfile

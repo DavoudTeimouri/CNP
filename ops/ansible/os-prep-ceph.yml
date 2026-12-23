@@ -52,6 +52,25 @@
           os-prep-container-runtime.yml before os-prep-ceph.yml so cephadm has
           an engine to pull Ceph images with.
 
+    - name: Ceph - query firewalld for Ceph ports
+      ansible.builtin.command: "firewall-cmd --query-port={{ item }}"
+      loop: "{{ ceph_firewall_ports | default([]) }}"
+      register: ceph_firewall_ports_query
+      changed_when: false
+      failed_when: false  # probe: firewalld absent/stopped passes; assert task fail-closes when running
+      when: ceph_firewall_ports | default([]) | length > 0
+
+    - name: Ceph - assert Ceph ports allowed (firewalld only)
+      ansible.builtin.assert:
+        that:
+          - (item.rc | default(1)) != 0 or (item.stdout | default('') | trim | lower) == 'yes'
+        fail_msg: >-
+          Ceph port '{{ item.item }}' is not allowed by firewalld. Open it manually:
+          firewall-cmd --permanent --add-port={{ item.item }} --reload
+          (or clear ceph_firewall_ports).
+      loop: "{{ ceph_firewall_ports_query.results | default([]) }}"
+      when: ceph_firewall_ports | default([]) | length > 0
+
     - name: Ceph - verify Ceph repository URL is reachable before configuring it
       ansible.builtin.uri:
         url: "{{ ceph_repo_base }}/debian-squid/dists/{{ ansible_distribution_release }}/Release"

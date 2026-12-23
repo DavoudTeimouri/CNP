@@ -29,6 +29,11 @@ artifact_upstreams:            # taught in post-deploy guide; grows during proje
 artifact_image_source: "auto"  # auto|online|offline — how manager images reach the target (see below)
 artifact_offline_dir: ""       # offline: local dir (on controller) holding <manager>-<version>.tar; empty = {{ artifact_data_root }}/<manager>/images
 artifact_offline_tar: ""       # offline: explicit tar path on controller; overrides dir scan
+
+# Firewall - CNP ports artifact repo needs allowed (asserted by os-prep-artifact-repository.yml; prep never edits firewalld).
+artifact_firewall_ports:
+  - "{{ artifact_http_port }}/tcp"
+  - "{{ artifact_https_port }}/tcp"
 # Resource recommendations (informational — printed at deploy, never enforced):
 #   Harbor (vendor): min 2 CPU/4GB/40GB, recommended 4 CPU/8GB/160GB.
 #   Nexus (Sonatype XS profile): 4 vCPU/16GB per node; heap+direct <= 2/3 host RAM.

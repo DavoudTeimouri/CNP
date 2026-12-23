@@ -46,3 +46,39 @@
       when: (external_load_balancer_sysctl | default({}) | length) > 0
       register: external_load_balancer_sysctl_result
       changed_when: external_load_balancer_sysctl_result.changed | default(false)
+
+    - name: Load balancer - query firewalld for LB ports
+      ansible.builtin.command: "firewall-cmd --query-port={{ item }}"
+      loop: "{{ lb_firewall_ports | default([]) }}"
+      register: lb_firewall_ports_query
+      changed_when: false
+      failed_when: false  # probe: firewalld absent/stopped passes; assert task fail-closes when running
+      when: lb_firewall_ports | default([]) | length > 0
+
+    - name: Load balancer - assert LB ports allowed (firewalld only)
+      ansible.builtin.assert:
+        that:
+          - (item.rc | default(1)) != 0 or (item.stdout | default('') | trim | lower) == 'yes'
+        fail_msg: >-
+          LB port '{{ item.item }}' is not allowed by firewalld. Open it manually:
+          firewall-cmd --permanent --add-port={{ item.item }} --reload
+          (or clear lb_firewall_ports).
+      loop: "{{ lb_firewall_ports_query.results | default([]) }}"
+      when: lb_firewall_ports | default([]) | length > 0
+
+    - name: Load balancer - query VRRP protocol 112
+      ansible.builtin.command: firewall-cmd --query-protocol=112
+      register: lb_vrrp_protocol_query
+      changed_when: false
+      failed_when: false  # probe: firewalld absent/stopped passes; assert task fail-closes when running
+
+    - name: Load balancer - assert VRRP protocol 112 allowed
+      ansible.builtin.assert:
+        that:
+          - (lb_vrrp_protocol_query.rc | default(1)) == 0
+          - (lb_vrrp_protocol_query.stdout | default('') | trim | lower) == 'yes'
+        fail_msg: >-
+          VRRP protocol 112 is not allowed by firewalld. Keepalived unicast VRRP
+          will fail between LB peers. Open it manually:
+          firewall-cmd --permanent --add-protocol=112 --reload
+      when: lb_vrrp_protocol_query.rc == 0
