@@ -21,6 +21,7 @@ set -euo pipefail
 
 readonly LOG_FILE="/var/log/op-server-bootstrap.log"
 exec > >(tee -a "${LOG_FILE}") 2>&1
+umask 077
 
 # 0. Sanity check: must run as root (functions not defined yet — plain echo)
 if [[ ${EUID} -ne 0 ]]; then

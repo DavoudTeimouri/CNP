@@ -62,6 +62,13 @@
       ansible.builtin.set_fact:
         artifact_compose_dir: "{{ artifact_data_root }}/{{ artifact_manager_effective }}"
 
+    - name: Artifact - warn if using mutable latest tag online
+      ansible.builtin.debug:
+        msg: "WARNING: deploying {{ artifact_manager_effective }} images with mutable 'latest' tag from online source. Pin versions (-e harbor_version=2.13.2 / nexus_version=3.70.1) for reproducible, auditable deploys."
+      when:
+        - artifact_image_source in ['online', 'auto']
+        - ((artifact_manager_effective == 'harbor' and harbor_version_effective == 'latest') or (artifact_manager_effective == 'nexus' and nexus_version_effective == 'latest'))
+
     # ----- Block: Image source (online vs offline tarball) -----
     # Description: stat tarball candidates on the CONTROLLER (delegate localhost), resolve
     #   online/offline. Offline solves chicken-and-egg: first manager images arrive via
@@ -403,7 +410,7 @@
         openssl req -x509 -newkey rsa:4096 -nodes -sha256
         -keyout {{ harbor_data_volume }}/secret/core/private_key.pem
         -out {{ harbor_data_volume }}/secret/registry/root.crt
-        -days 3650 -subj /
+        -days 730 -subj /CN=registry-internal-ca/
       args:
         creates: "{{ harbor_data_volume }}/secret/core/private_key.pem"
       when:
@@ -480,7 +487,8 @@
         dest: "{{ artifact_compose_dir }}/docker-compose.yml"
         owner: root
         group: root
-        mode: "0644"
+        mode: "0600"
+      no_log: true
       when:
         - artifact_manager_effective == 'harbor'
         - artifact_conf_overwrites['docker-compose.yml'] | default('yes') == 'yes'
@@ -552,7 +560,8 @@
         dest: "{{ artifact_compose_dir }}/docker-compose.yml"
         owner: root
         group: root
-        mode: "0644"
+        mode: "0600"
+      no_log: true
       when:
         - artifact_manager_effective == 'nexus'
         - artifact_conf_overwrites['docker-compose.yml'] | default('yes') == 'yes'

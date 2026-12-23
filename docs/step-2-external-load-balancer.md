@@ -104,7 +104,7 @@ ansible-playbook -i inventory.yml -l external_load_balancer \
 ansible-playbook -i inventory.yml -l external_load_balancer \
   ops/ansible/deploy-external-load-balancer.yml \
   -e lb_vip_1=192.0.2.10 -e lb_vip_2=192.0.2.11 \
-  -e lb_config_overwrite=yes -e lb_vrrp_auth_password=ChangeM1
+  -e lb_config_overwrite=yes -e lb_vrrp_auth_password=<vrrp-auth-password>
 ```
 
 The playbook:
