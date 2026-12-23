@@ -16,7 +16,7 @@ An Ansible-driven guide for building a cloud-native stack on enterprise Linux �
 - **Per-host projects.** Whatever a step deploys lives on *that step's host* under `/workspace/projects/<project-name>/` — data, config, logs, and container bind mounts stay host-visible folders. Nothing project-specific is stored on the Operation Server except the guide and playbooks themselves (`/workspace/ansible/`).
 - **Offline-capable by design.** Internet-first defaults, internal-mirror presets for OS packages, and tarball-based first installs where an artifact repository must exist before it can serve images.
 
-**Scope today:** Step 0 (Operation Server), Step 1 (Artifact Repository Manager), and Step 2 (External Load Balancer) detailed below; further infrastructure layers follow step by step.
+**Scope today:** Step 0 (Operation Server), Step 1 (Artifact Repository Manager), Step 2 (External Load Balancer), and Step 3 (Ceph) detailed below; further infrastructure layers follow step by step.
 
 ## Prerequisites
 <!-- Section: Prerequisites -->
@@ -208,4 +208,4 @@ Any Debian-family (`apt`) or RedHat-family (`dnf`) release — code branches onl
 <!-- Section: Support -->
 
 Open an issue on GitHub for bugs or feature requests.
-Last updated: 2025-12-13
+Last updated: 2026-12-23

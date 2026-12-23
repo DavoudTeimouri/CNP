@@ -9,7 +9,7 @@ No behavior of the deployed stacks changed intentionally except where marked **B
 | # | Change | Commits | User action |
 |---|--------|---------|-------------|
 | 1 | Vars split by scope | `fbc84ff` | None (files moved; overrides unchanged) |
-| 2 | Blanket `failed_when: false` removed (89 → 13 annotated) | `fbc84ff` | **Behavior change:** failures now stop the play |
+| 2 | Blanket `failed_when: false` removed (89 → 27 annotated) | `fbc84ff` | **Behavior change:** failures now stop the play |
 | 3 | Squid deploy path removed | `2571ba5` | Use Harbor/Nexus, or install Squid manually |
 | 4 | Result-echo + decision LOGs removed → examples | `9fd3285`, `3dbc30c` | Optional: copy from `ops/ansible/examples/` |
 | 5 | Low-value inputs removed (`log_level`→bool→gone, `fail_fast`, dead knobs) | `2045dfa`, `3dbc30c` | Replace `log_decisions=false` / `os_prep_log_level=*` usages |
@@ -41,11 +41,11 @@ Notes:
 - Deploy loads `common + artifact + harbor + nexus` together because the manager choice is resolved at runtime (prompt or `-e artifact_manager=`). Variable *values* are identical to before; only the file they live in changed. Example: `harbor_version` moved `main.yml → harbor.yml`; override unchanged: `-e harbor_version=2.13.2`.
 - The duplicated play-level `vars:` block in `os-prep-common.yml` (same defaults repeated inline) was deleted. Single source of truth is now the `vars/` files.
 - `squid_service_name` was used with a `| default('squid')` guard but defined nowhere; now explicit (then deleted with Squid in §3).
-- Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (135 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
+# Guardrail: `ops/ansible/vars-failure-policy-check.py` asserts every key is defined exactly once across the split files (138 keys today) and every remaining `failed_when: false` carries an annotated reason. Run it after editing vars:
 
 ```bash
 python3 ops/ansible/vars-failure-policy-check.py
-# OK: 138 vars split once; N annotated failure suppressions (1–27)
+# OK: 138 vars split once; N annotated failure suppressions (1–28)
 ```
 
 ### Migration
@@ -66,7 +66,7 @@ Almost every task carried `failed_when: false` plus a following `LOG` task print
 
 ### After
 
-Default Ansible behavior restored: **a failed task fails the play immediately.** `failed_when: false` survives only where failure is *expected data*, each with an inline annotated reason (17 today):
+Default Ansible behavior restored: **a failed task fails the play immediately.** `failed_when: false` survives only where failure is *expected data*, each with an inline annotated reason (27 today):
 
 | Category | Tasks | Why suppression is correct |
 |----------|-------|----------------------------|

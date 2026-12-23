@@ -3,8 +3,9 @@
 # Loads br_netfilter now and persists it across reboots. Runtime prep includes
 # this before container sysctls; artifact role prep includes it independently.
 - name: Bridge netfilter - load kernel module
-  ansible.builtin.command: modprobe br_netfilter
-  changed_when: true
+  ansible.builtin.command: modprobe br_netfilter || true
+  changed_when: false
+  failed_when: false  # probe: module may be built-in or unavailable; persist task still runs
 
 - name: Bridge netfilter - persist kernel module
   ansible.builtin.copy:

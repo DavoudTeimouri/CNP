@@ -175,7 +175,7 @@ Baseline variables live in `ops/ansible/vars/common.yml` (split by scope: `commo
 | Variable | Default | Description |
 |----------|---------|-------------|
 | — | — | No log-level variable: Ansible prints ok/changed/failed; decision dumps live in `ops/ansible/examples/decision-logs.yml` (opt-in copy-paste) |
-| `os_prep_config_overwrite` | prompt | prompt/yes/no for config files |
+| `os_prep_config_overwrite` | reserved | reserved for future overwrite-gating; not enforced by common prep |
 | `os_prep_time_manage` | true | chrony: distro defaults kept; only NTP servers replaced (managed block in main config; Debian `/etc/chrony/sources.d/*.sources` pools backed up + disabled so they do not override) |
 | `os_prep_swap_off` | true | disable swap |
 

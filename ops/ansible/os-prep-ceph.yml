@@ -26,12 +26,11 @@
         that:
           - (ceph_mon_group in group_names) or (ceph_osd_group in group_names)
           - ceph_mon_group in groups
-          - (groups[ceph_mon_group] | length) >= (ceph_mon_min | int)
-          - (groups[ceph_osd_group] | default([]) | length) >= 2
-          - (groups[ceph_mon_group] | intersect(groups[ceph_osd_group]) | length) == 0
+          - (groups.get(ceph_mon_group, []) | length) >= (ceph_mon_min | int)
+          - (groups.get(ceph_mon_group, []) | intersect(groups.get(ceph_osd_group, [])) | length) == 0
         fail_msg: >-
           Invalid Ceph inventory. Need >={{ ceph_mon_min }} MONs in '{{ ceph_mon_group }}'
-          (odd count recommended), >=2 hosts in '{{ ceph_osd_group }}', disjoint groups.
+          (odd count recommended), disjoint '{{ ceph_osd_group }}' group.
 
     - name: Ceph - fail fast on unknown Debian release (Ceph Squid targets bookworm/noble)
       ansible.builtin.assert:

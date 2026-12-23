@@ -18,7 +18,6 @@
     - vars/runtime.yml
     - sysctl/container-runtime.yml
   vars:
-    role_name: container-runtime
     container_runtime_choice: "{{ container_runtime | default('unset', true) }}"
 
   tasks:
@@ -156,20 +155,6 @@
       register: container_docker_dirs
       changed_when: (container_docker_dirs.changed | default(false))
 
-    - name: Docker - stat daemon.json
-      ansible.builtin.stat:
-        path: /etc/docker/daemon.json
-      when: container_runtime_effective == 'docker'
-      register: container_daemon_stat
-
-    - name: Docker - prompt before overwrite daemon.json
-      ansible.builtin.pause:
-        prompt: "/etc/docker/daemon.json already exists. Overwrite with runtime template? (yes/no): "
-      when:
-        - container_runtime_effective == 'docker'
-        - container_daemon_stat.stat.exists | default(false)
-      register: container_daemon_prompt
-
     - name: Docker - render daemon.json
       ansible.builtin.template:
         src: container-runtime/docker-daemon.json.j2
@@ -180,10 +165,7 @@
         backup: yes
       when:
         - container_runtime_effective == 'docker'
-        - (container_daemon_stat.stat.exists | default(false)) == false or ((container_daemon_prompt is defined and container_daemon_prompt.skipped | default(true) == false and (container_daemon_prompt.user_input | default('no') | lower) == 'yes'))
-      register: container_daemon_result
-      changed_when: container_daemon_result.changed | default(false)
-      notify: Restart docker
+        - (container_daemon_stat.stat.exists | default(false)) == false
 
     - name: Docker - proxy drop-in for pulls
       ansible.builtin.file:
@@ -236,20 +218,6 @@
       register: container_podman_dirs
       changed_when: (container_podman_dirs.changed | default(false))
 
-    - name: Podman - stat registries.conf
-      ansible.builtin.stat:
-        path: /etc/containers/registries.conf
-      when: container_runtime_effective == 'podman'
-      register: container_reg_stat
-
-    - name: Podman - prompt before overwrite registries.conf
-      ansible.builtin.pause:
-        prompt: "/etc/containers/registries.conf already exists. Overwrite with runtime template? (yes/no): "
-      when:
-        - container_runtime_effective == 'podman'
-        - container_reg_stat.stat.exists | default(false)
-      register: container_reg_prompt
-
     - name: Podman - render registries.conf
       ansible.builtin.template:
         src: container-runtime/podman-registries.conf.j2
@@ -260,23 +228,7 @@
         backup: yes
       when:
         - container_runtime_effective == 'podman'
-        - (container_reg_stat.stat.exists | default(false)) == false or ((container_reg_prompt is defined and container_reg_prompt.skipped | default(true) == false and (container_reg_prompt.user_input | default('no') | lower) == 'yes'))
-      register: container_reg_result
-      changed_when: container_reg_result.changed | default(false)
-
-    - name: Podman - stat containers.conf
-      ansible.builtin.stat:
-        path: /etc/containers/containers.conf
-      when: container_runtime_effective == 'podman'
-      register: container_conf_stat
-
-    - name: Podman - prompt before overwrite containers.conf
-      ansible.builtin.pause:
-        prompt: "/etc/containers/containers.conf already exists. Overwrite with runtime template? (yes/no): "
-      when:
-        - container_runtime_effective == 'podman'
-        - container_conf_stat.stat.exists | default(false)
-      register: container_conf_prompt
+        - (container_reg_stat.stat.exists | default(false)) == false
 
     - name: Podman - render containers.conf
       ansible.builtin.template:
@@ -288,9 +240,7 @@
         backup: yes
       when:
         - container_runtime_effective == 'podman'
-        - (container_conf_stat.stat.exists | default(false)) == false or ((container_conf_prompt is defined and container_conf_prompt.skipped | default(true) == false and (container_conf_prompt.user_input | default('no') | lower) == 'yes'))
-      register: container_conf_result
-      changed_when: container_conf_result.changed | default(false)
+        - (container_conf_stat.stat.exists | default(false)) == false
 
     - name: Podman - enable and start service (for restart policies)
       ansible.builtin.systemd:

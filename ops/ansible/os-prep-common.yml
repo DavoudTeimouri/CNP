@@ -30,12 +30,6 @@
         os_prep_chrony_conf_effective: "{{ os_prep_chrony_conf | default('/etc/chrony.conf' if ansible_os_family == 'RedHat' else '/etc/chrony/chrony.conf') }}"
         os_prep_chrony_sources_dir_effective: "{{ os_prep_chrony_sources_dir | default('' if ansible_os_family == 'RedHat' else '/etc/chrony/sources.d') }}"
 
-    - name: Common - validate os_prep_config_overwrite (fail-fast)
-      ansible.builtin.assert:
-        that:
-          - os_prep_config_overwrite in ['yes', 'no', 'prompt']
-        fail_msg: "os_prep_config_overwrite must be yes|no|prompt (got '{{ os_prep_config_overwrite }}')."
-
     # ----- Block: OS package updates (opt-in, off by default) -----
     # Description: full-system upgrade only when os_prep_update_os=true. Exclusions via
     #   os_prep_update_exclude (dnf exclude / apt installed-minus-excluded). Kernel update +
@@ -367,7 +361,7 @@
       ansible.builtin.command: swapon --show --noheadings
       register: swap_before
       changed_when: false
-      failed_when: false
+      failed_when: false  # probe: pre-swap inventory; absence treated as none
       when: os_prep_swap_off | bool
 
     - name: Disable swap - swapoff all
@@ -398,6 +392,15 @@
       when: os_prep_swap_off | bool
       register: fstab_conf_exists
 
+    - name: Disable swap - check for uncommented swap entries in fstab
+      ansible.builtin.command: grep -Eq '^[^#[:space:]]+\s+\S+\s+swap\s' /etc/fstab
+      register: fstab_has_swap
+      changed_when: false
+      failed_when: false  # probe: uncommented swap entries in fstab
+      when:
+        - os_prep_swap_off | bool
+        - fstab_conf_exists.stat.exists | default(false)
+
     - name: Disable swap - backup fstab before edit
       ansible.builtin.copy:
         src: /etc/fstab
@@ -407,6 +410,7 @@
       when:
         - os_prep_swap_off | bool
         - fstab_conf_exists.stat.exists | default(false)
+        - fstab_has_swap.rc == 0
 
     - name: Disable swap - comment only swap filesystem entries in fstab
       ansible.builtin.replace:

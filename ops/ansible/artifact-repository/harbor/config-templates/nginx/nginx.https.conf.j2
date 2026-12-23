@@ -20,19 +20,11 @@ http {
   proxy_http_version 1.1;
 
   upstream core {
-{% if false %}
-    server core:8443;
-{% else %}
     server core:8080;
-{% endif %}
   }
 
   upstream portal {
-{% if false %}
-    server portal:8443;
-{% else %}
     server portal:8080;
-{% endif %}
   }
 
   log_format timed_combined '$remote_addr - '
@@ -50,13 +42,7 @@ http {
   include /etc/nginx/conf.d/*.server.conf;
 
   server {
-    {% if true %}
     listen 8443 ssl;
-    {% endif %}
-    {% if false %}
-    listen [::]:8443 ssl;
-    {% endif %}
-#    server_name harbordomain.com;
     server_tokens off;
     # SSL
     ssl_certificate /etc/cert/server.crt;
@@ -64,11 +50,7 @@ http {
 
     # Recommendations from https://raymii.org/s/tutorials/Strong_SSL_Security_On_nginx.html
     ssl_protocols TLSv1.2 TLSv1.3;
-{% if true %}
     ssl_ciphers ECDHE+AESGCM:DHE+AESGCM:ECDHE+RSA+SHA256:DHE+RSA+SHA256:!AES128;
-{% else %}
-    ssl_ciphers '!aNULL:kECDH+AESGCM:ECDH+AESGCM:RSA+AESGCM:kECDH+AES:ECDH+AES:RSA+AES:';
-{% endif %}
     ssl_prefer_server_ciphers on;
     ssl_session_cache shared:SSL:10m;
 
@@ -87,18 +69,7 @@ http {
     include /etc/nginx/conf.d/harbor.https.*.conf;
 
     location / {
-{% if false %}
-      proxy_pass https://portal/;
-
-      proxy_ssl_certificate         /etc/harbor/tls/proxy.crt;
-      proxy_ssl_certificate_key     /etc/harbor/tls/proxy.key;
-      proxy_ssl_trusted_certificate /harbor_cust_cert/harbor_internal_ca.crt;
-      proxy_ssl_verify_depth 2;
-      proxy_ssl_verify        on;
-      proxy_ssl_session_reuse on;
-{% else %}
       proxy_pass http://portal/;
-{% endif %}
       proxy_set_header Host $http_host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -111,18 +82,7 @@ http {
     }
 
     location /c/ {
-{% if false %}
-      proxy_pass https://core/c/;
-
-      proxy_ssl_certificate         /etc/harbor/tls/proxy.crt;
-      proxy_ssl_certificate_key     /etc/harbor/tls/proxy.key;
-      proxy_ssl_trusted_certificate /harbor_cust_cert/harbor_internal_ca.crt;
-      proxy_ssl_verify_depth 2;
-      proxy_ssl_verify        on;
-      proxy_ssl_session_reuse on;
-{% else %}
       proxy_pass http://core/c/;
-{% endif %}
       proxy_set_header Host $host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -135,18 +95,7 @@ http {
     }
 
     location /api/ {
-{% if false %}
-      proxy_pass https://core/api/;
-
-      proxy_ssl_certificate         /etc/harbor/tls/proxy.crt;
-      proxy_ssl_certificate_key     /etc/harbor/tls/proxy.key;
-      proxy_ssl_trusted_certificate /harbor_cust_cert/harbor_internal_ca.crt;
-      proxy_ssl_verify_depth 2;
-      proxy_ssl_verify        on;
-      proxy_ssl_session_reuse on;
-{% else %}
       proxy_pass http://core/api/;
-{% endif %}
       proxy_set_header Host $host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -163,18 +112,7 @@ http {
     }
 
     location /v2/ {
-{% if false %}
-      proxy_pass https://core/v2/;
-
-      proxy_ssl_certificate         /etc/harbor/tls/proxy.crt;
-      proxy_ssl_certificate_key     /etc/harbor/tls/proxy.key;
-      proxy_ssl_trusted_certificate /harbor_cust_cert/harbor_internal_ca.crt;
-      proxy_ssl_verify_depth 2;
-      proxy_ssl_verify        on;
-      proxy_ssl_session_reuse on;
-{% else %}
       proxy_pass http://core/v2/;
-{% endif %}
       proxy_set_header Host $http_host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -186,18 +124,7 @@ http {
     }
 
     location /service/ {
-{% if false %}
-      proxy_pass https://core/service/;
-
-      proxy_ssl_certificate         /etc/harbor/tls/proxy.crt;
-      proxy_ssl_certificate_key     /etc/harbor/tls/proxy.key;
-      proxy_ssl_trusted_certificate /harbor_cust_cert/harbor_internal_ca.crt;
-      proxy_ssl_verify_depth 2;
-      proxy_ssl_verify        on;
-      proxy_ssl_session_reuse on;
-{% else %}
       proxy_pass http://core/service/;
-{% endif %}
       proxy_set_header Host $http_host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -218,23 +145,6 @@ http {
       #server_name harbordomain.com;
       return 308 https://$host$request_uri;
   }
-  {% if false %}
-  upstream core_metrics {
-    server core:8080;
-  }
-
-  upstream js_metrics {
-    server jobservice:8080;
-  }
-
-  upstream registry_metrics {
-    server registry:8080;
-  }
-
-  upstream harbor_exporter {
-    server exporter:8080;
-  }
-
   server {
     listen 9090;
     location = /metrics {

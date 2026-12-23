@@ -71,7 +71,7 @@ Set per host with `-e` or in inventory/group vars:
 | `ceph_cluster_network` | `10.0.3.0/24` | Cluster subnet (optional) |
 | `ceph_osd_devices` | `{osd-01:[sdb,sdc],osd-02:[sdb]}` | Explicit OSD devices per host, bare names (joined with `/dev/`) |
 | `ceph_image` | `ceph/ceph:v19` | Container image |
-| `os_prep_config_overwrite` | `prompt` | `yes`/`no`/`prompt`; validated by common prep only — the raw Docker path renders `ceph.conf` manually, so the flag is a no-op here |
+| `os_prep_config_overwrite` | reserved | reserved; not enforced — the raw Docker path renders `ceph.conf` manually (no automated overwrite gate) |
 
 Defaults for `ceph_mon_ips`, `ceph_mon_names`, `ceph_public_network`, `ceph_cluster_network` and `ceph_image` are defined in `ops/ansible/vars/ceph.yml`; override with `-e` or in inventory/group vars. `ceph_mon_names`/`ceph_mon_ips` drive the manual `mon_initial_members` / `mon_host` lines below.
 

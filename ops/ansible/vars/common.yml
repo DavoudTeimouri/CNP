@@ -88,7 +88,6 @@ os_prep_role_services_enable:
 # Role sysctl lives in sysctl/<role>.yml, loaded by os-prep-<role>.yml (not here)
 
 # Mandatory logging / error handling configuration
-os_prep_config_overwrite: "prompt"
 
 # Credentials: OPTIONAL vault (group_vars/all/vault.yml) or plain -e vars. Default flow uses NO vault: Ansible connects as root/sudoer user (inventory ansible_user + become). Enable vault only if you want encrypted secrets in repo.
 # os_prep_ssh_user:

@@ -84,7 +84,7 @@ Set in `ops/ansible/vars/ceph.yml`, inventory/group vars, or `-e`:
 | `ceph_image` | `ceph/ceph:v19` | Container image for raw Docker `ceph-mon`/`ceph-mgr`/`ceph-osd` containers |
 | `ceph_dashboard_enabled` | `false` | Dashboard off by default (`--skip-dashboard`) |
 | `ceph_dashboard_password` | `` | Required via `-e`/vault only when dashboard enabled (never stored in repo) |
-| `os_prep_config_overwrite` | `prompt` | `yes`/`no`/`prompt`; validated by common prep only — playbooks never write `/etc/ceph/ceph.conf` (cephadm owns it), so the flag is a no-op for Ceph deploy |
+| `os_prep_config_overwrite` | reserved | reserved; not enforced by common prep — playbooks never write `/etc/ceph/ceph.conf` (cephadm owns it) |
 
 `container_runtime` (docker|podman, set with `-e`) is prepped on Ceph hosts before `os-prep-ceph.yml` — cephadm uses it to pull images; cephadm manages the Ceph containers themselves.
 

@@ -15,29 +15,7 @@ http {
     scgi_temp_path /tmp/scgi_temp;
 
     server {
-{% if false %}
-        #ip_family
-    {% if true %}
-        listen 8443 ssl;
-    {% endif %}
-    {% if false %}
-        listen [::]:8443 ssl;
-    {% endif %}
-        # SSL
-        ssl_certificate /etc/harbor/tls/portal.crt;
-        ssl_certificate_key /etc/harbor/tls/portal.key;
-
-        ssl_protocols TLSv1.2 TLSv1.3;
-    {% if true %}
-        ssl_ciphers ECDHE+AESGCM:DHE+AESGCM:ECDHE+RSA+SHA256:DHE+RSA+SHA256:!AES128;
-    {% else %}
-        ssl_ciphers '!aNULL:kECDH+AESGCM:ECDH+AESGCM:RSA+AESGCM:kECDH+AES:ECDH+AES:RSA+AES:';
-    {% endif %}
-        ssl_prefer_server_ciphers on;
-        ssl_session_cache shared:SSL:10m;
-{% else %}
         listen 8080;
-{% endif %}
         server_name  localhost;
 
         root   /usr/share/nginx/html;

@@ -1,6 +1,7 @@
 # secrets — never commit
 .vault_pass
 *.vault.yml
+group_vars/**/vault.yml
 group_vars/**/vault.yml.bak*
 
 # local/test artifacts

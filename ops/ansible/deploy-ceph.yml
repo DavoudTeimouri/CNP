@@ -45,7 +45,7 @@
       ansible.builtin.assert:
         that:
           - (groups.get(ceph_mon_group, []) | length) >= (ceph_mon_min | int)
-          - (groups.get(ceph_osd_group, []) | length) >= 0
+          - (ceph_osd_devices | length) == 0 or (groups.get(ceph_osd_group, []) | length) >= 2
           - (groups.get(ceph_mon_group, []) | intersect(groups.get(ceph_osd_group, [])) | length) == 0
           - ceph_bootstrap_host_effective in groups.get(ceph_mon_group, [])
         fail_msg: >-

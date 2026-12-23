@@ -86,7 +86,7 @@ Set in `ops/ansible/vars/ceph.yml`, inventory/group vars, or `-e`:
 | `container_runtime` | set with `-e` (no default) | Container engine cephadm uses for image pulls (`docker`|`podman`); `os-prep-ceph.yml` preflight fails unless set (`-e container_runtime=docker`). Prepped before `os-prep-ceph.yml`. |
 | `ceph_dashboard_enabled` | `false` | Dashboard off by default (`--skip-dashboard`) |
 | `ceph_dashboard_password` | `` | Required via `-e`/vault only when dashboard enabled (never stored in repo) |
-| `os_prep_config_overwrite` | `prompt` | `yes`/`no`/`prompt`; validated by common prep only — playbooks never write `/etc/ceph/ceph.conf` (cephadm owns it), so the flag is a no-op for Ceph deploy |
+| `os_prep_config_overwrite` | reserved | reserved; not enforced by common prep — playbooks never write `/etc/ceph/ceph.conf` (cephadm owns it) |
 
 `container_runtime` (`docker`|`podman`, set with `-e`) is prepped on Ceph hosts **before** `os-prep-ceph.yml` via `os-prep-container-runtime.yml` — cephadm uses it to pull images and manages the Ceph containers itself. `deploy-ceph.yml` consumes no `container_runtime` variables itself.
 
@@ -164,7 +164,7 @@ Expected self-check output:
 ```
 [WARNING]: ... (inventory has unhosted vars only — normal for example inventory)
 playbook ... syntax OK (for each playbook)
-OK: 138 vars split once; N annotated failure suppressions (1–27)
+OK: 138 vars split once; N annotated failure suppressions (1–28)
 # stale-variable grep prints nothing; intentional runtime preflight default() remains in deploy-ceph.yml
 ```
 

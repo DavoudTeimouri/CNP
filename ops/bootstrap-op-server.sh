@@ -306,6 +306,14 @@ if [[ "$PKG_SOURCE" == "internal" ]]; then
         log_warn "Internal apt mirror uses trusted=yes. Set INTERNAL_MIRROR_KEYRING=/path/to/keyring.gpg for signature verification."
       fi
       # Base URL only: apt itself fetches <base>/dists/<codename>/...; do not append /dists here.
+      # Mask distro default sources first so only the internal mirror is reachable.
+      if [[ -d /etc/apt/sources.list.d ]]; then
+        for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+          [[ -e "$f" ]] || continue
+          [[ "$(basename "$f")" == "cnp-internal.list" ]] && continue
+          mv -f "$f" "${f}.disabled.$(date +%s)" 2>/dev/null || true
+        done
+      fi
       echo "deb [${APT_AUTH_OPTION}] ${INTERNAL_MIRROR_URL%/} ${CODENAME} ${APT_COMPONENTS}" > /etc/apt/sources.list.d/cnp-internal.list
       ;;
     rhel|rocky|almalinux|centos|fedora|ol|oraclelinux|banneret|asp_linux|cloudlinux|euler|openeuler|alibaba|amazon|amzn|virtuozzo|xenserver|tencentos|eurolinux|kylin|miraclelinux|ascendos|scientific|slc|ovs|oel|psbm)
