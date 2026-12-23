@@ -15,3 +15,16 @@ Main guide: [README.md](../README.md)
 | Container Runtime (Docker/Podman prep) | [container-runtime.md](container-runtime.md) |
 | Supported OS | [supported-os.md](supported-os.md) |
 | Simplification changes (vars split, failure policy, Squid/LOG removal) | [simplification-guide.md](simplification-guide.md) |
+
+## Capacity Planning
+
+| Topic | Document |
+|-------|----------|
+| Methodology, headroom rules, component maximums | [capacity-planning.md](capacity-planning.md) |
+| Operation Server (control node sizing) | [capacity-operation-server.md](capacity-operation-server.md) |
+| Artifact Repository (Harbor/Nexus) | [capacity-artifact-repository.md](capacity-artifact-repository.md) |
+| External Load Balancer (HAProxy + Keepalived) | [capacity-external-load-balancer.md](capacity-external-load-balancer.md) |
+| Ceph (cephadm, separated MON/OSD) | [capacity-ceph.md](capacity-ceph.md) |
+| Rook-Ceph (Kubernetes operator) | [capacity-rook-ceph.md](capacity-rook-ceph.md) |
+| Kubernetes | [capacity-kubernetes.md](capacity-kubernetes.md) |
+| High-Availability node counts | [capacity-ha-nodes.md](capacity-ha-nodes.md) |
